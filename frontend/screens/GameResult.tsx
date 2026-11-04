@@ -17,6 +17,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { COLORS } from "../styles/commonStyles";
 
 type GameResultProps = {
+  level?: number;
   score?: number;
   correct?: number;
   total?: number;
@@ -31,12 +32,13 @@ type GameResultProps = {
 
 
 export default function GameResult({
-  score = 140,
-  correct = 5,
-  total = 5,
-  timeTaken = "1m 24s",
-  personalBest = true,
-  previousBest = 120,
+  level = 1,
+  score = 0,
+  correct = 0,
+  total = 0,
+  timeTaken = "--",
+  personalBest = false,
+  previousBest = 0,
   onNavigate,
   onNextLevel,
   onPlayAgain,
@@ -44,6 +46,8 @@ export default function GameResult({
 }: GameResultProps) {
   const accuracy =
     total > 0 ? Math.round((correct / total) * 100) : 0;
+  const hasNextLevel = level < 3;
+  const nextLevel = level + 1;
 
   // Slow floating animation for the puzzle background
   const backgroundMove = React.useRef(new Animated.Value(0)).current;
@@ -404,11 +408,11 @@ export default function GameResult({
                 </View>
 
                 <Text style={styles.statValue}>
-                  Level 2
+                  {hasNextLevel ? `Level ${nextLevel}` : "All Levels"}
                 </Text>
 
                 <Text style={styles.statFooterGold}>
-                  Unlocked! 🔓
+                  {hasNextLevel ? "Unlocked! 🔓" : "Completed! 🏆"}
                 </Text>
               </View>
 
@@ -459,31 +463,39 @@ export default function GameResult({
           </View>
 
           {/* ACTION BUTTONS */}
-          <Animated.View
-            style={{ transform: [{ scale: buttonPulse }] }}
-          >
-          <TouchableOpacity
-            style={styles.nextButton}
-            onPress={handleNextLevel}
-            activeOpacity={0.8}
-          >
-            <Animated.Image
-              source={require("../assets/images/icon_play.png")}
-              style={[styles.actionIcon, { transform: [{ scale: iconPulse }] }]}
-              resizeMode="contain"
-            />
+          {hasNextLevel && (
+            <Animated.View
+              style={{ transform: [{ scale: buttonPulse }] }}
+            >
+              <TouchableOpacity
+                style={styles.nextButton}
+                onPress={handleNextLevel}
+                activeOpacity={0.8}
+              >
+                <Animated.Image
+                  source={require("../assets/images/icon_play.png")}
+                  style={[styles.actionIcon, { transform: [{ scale: iconPulse }] }]}
+                  resizeMode="contain"
+                />
 
-            <Text style={styles.nextButtonText}>
-              Play Next Level (Medium)
+                <Text style={styles.nextButtonText}>
+                  Play Next Level (Level {nextLevel})
+                </Text>
+
+                <Ionicons
+                  name="arrow-forward"
+                  size={29}
+                  color={COLORS.gold}
+                />
+              </TouchableOpacity>
+            </Animated.View>
+          )}
+
+          {!hasNextLevel && (
+            <Text style={styles.completedTitle}>
+              All levels completed! 🏆
             </Text>
-
-            <Ionicons
-              name="arrow-forward"
-              size={29}
-              color={COLORS.gold}
-            />
-          </TouchableOpacity>
-          </Animated.View>
+          )}
 
           <Animated.View
             style={{ transform: [{ scale: buttonPulse }] }}

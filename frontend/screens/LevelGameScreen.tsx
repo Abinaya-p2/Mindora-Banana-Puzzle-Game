@@ -43,6 +43,7 @@ import NavItem from "../components/NavItem";
 type Props = {
   levelNumber: 1 | 2 | 3;
   navigation?: any;
+  route?: any;
   onBack?: () => void;
   onNavigate?: (tab: NavigationTab) => void;
   playerName?: string;
@@ -96,6 +97,7 @@ const BOTTOM_TABS = [
 export default function LevelGameScreen({
   levelNumber,
   navigation,
+  route,
   onBack,
   onNavigate,
   playerName = "Abi",
@@ -119,7 +121,12 @@ const {
   // GAME STATES
   const [puzzle, setPuzzle] = useState<BananaPuzzle | null>(null);
   const [answer, setAnswer] = useState("");
-  const [score, setScore] = useState(0);
+  // Carry the accumulated score when moving between levels.
+  const initialScore = Number(route?.params?.initialScore ?? 0);
+  const [score, setScore] = useState(initialScore);
+  const scoreRef = useRef(initialScore);
+  const correctAnswersRef = useRef(0);
+  const startTimeRef = useRef<number | null>(null);
   const [questionNumber, setQuestionNumber] = useState(1);
   const [time, setTime] = useState<number>(QUESTION_TIME);
   const [paused, setPaused] = useState(false);
@@ -171,7 +178,10 @@ const {
       setTime(QUESTION_TIME);
       timeUpHandled.current = false;
       const newPuzzle = await fetchBananaPuzzle();
-      setPuzzle(newPuzzle);
+
+      if (startTimeRef.current === null) {
+         startTimeRef.current = Date.now();
+         } setPuzzle(newPuzzle);
 
     } catch (error) {
       console.log("Puzzle API Error:", error);
@@ -234,16 +244,24 @@ const {
 
     if (questionNumber >= TOTAL_QUESTIONS) {
       levelCompleted.current = true;
-
       setPaused(true);
-      showGameMessage(
-        "Level Completed!",
-        `Congratulations! You completed Level ${levelNumber}. Your score: ${score} points.`,
-        "🏆",
-        "Back to Dashboard",
-        goBack
-      );
 
+      // Send this level's result and the accumulated score to GameResult.
+      const elapsedSeconds = startTimeRef.current
+  ? Math.floor((Date.now() - startTimeRef.current) / 1000)
+  : 0;
+
+   const minutes = Math.floor(elapsedSeconds / 60);
+   const seconds = elapsedSeconds % 60;
+   const formattedTime = `${minutes}m ${seconds}s`;
+  navigation?.navigate?.(AppScreen.GAME_RESULT, {
+    level: levelNumber,
+    score: scoreRef.current,
+    totalScore: scoreRef.current,
+    correct: correctAnswersRef.current,
+    total: TOTAL_QUESTIONS,
+    timeTaken: formattedTime,
+   });
       return;
     }
     setQuestionNumber((previousNumber) => previousNumber + 1);
@@ -337,9 +355,11 @@ const {
     }
 
     if (numericAnswer === puzzle.solution) {
-      setScore(
-        (previousScore) => previousScore + settings.points
-      );
+      // Update refs immediately so the final correct answer is included.
+      scoreRef.current += settings.points;
+      correctAnswersRef.current += 1;
+
+      setScore(scoreRef.current);
 
       showGameMessage(
         "Correct Answer!",

@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "plugins": [
+      "expo-status-bar",
+      "expo-audio",
+      "expo-font",
+      "expo-asset"
+    ],
+    "android": {
+      "softwareKeyboardLayoutMode": "resize"
+    }
+  }
+}

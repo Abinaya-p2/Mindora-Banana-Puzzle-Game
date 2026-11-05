@@ -6,6 +6,8 @@ from sqlalchemy import text
 
 from app.routes.auth import router as auth_router
 from app.routes.progress import router as progress_router
+from app.routes.password_reset import router as password_reset_router
+
 from app.database.connection import engine
 
 
@@ -23,6 +25,9 @@ app.include_router(auth_router)
 
 # Register Game Progress Routes
 app.include_router(progress_router)
+
+# Register Password Reset OTP Routes
+app.include_router(password_reset_router)
 
 
 # CORS Configuration

@@ -1,6 +1,6 @@
-
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Image,
   ScrollView,
@@ -20,9 +20,15 @@ import { COLORS } from "../styles/commonStyles";
 import StatCard from "../components/StatCard";
 import LevelCard from "../components/LevelCard";
 import NavItem from "../components/NavItem";
+import {
+  initializeGameProgress,
+  getDashboardProgress,
+  GameLevel,
+} from "../services/gameProgressApi";
 
 type GameDashboardProps = {
   playerName?: string;
+  profileImage?: string | null;
   streak?: number;
   dailyCompleted?: number;
   dailyTarget?: number;
@@ -35,8 +41,36 @@ type GameDashboardProps = {
   onLogout?: () => void;
 };
 
+const LEVEL_CONFIG = [
+  {
+    level: 1,
+    title: "Easy",
+    points: "10 pts per puzzle",
+    time: "45s",
+    questions: "3 questions",
+    buttonText: "Play Level 1",
+  },
+  {
+    level: 2,
+    title: "Medium",
+    points: "20 pts per puzzle",
+    time: "30s",
+    questions: "5 questions",
+    buttonText: "Start Level 2",
+  },
+  {
+    level: 3,
+    title: "Hard",
+    points: "30 pts per puzzle",
+    time: "20s",
+    questions: "7 questions",
+    buttonText: "Start Level 3",
+  },
+];
+
 export default function GameDashboard({
-  playerName = "Abi",
+  playerName = "Player",
+  profileImage = null,
   streak = 3,
   dailyCompleted = 35,
   dailyTarget = 40,
@@ -48,12 +82,53 @@ export default function GameDashboard({
   onBack,
   onLogout,
 }: GameDashboardProps) {
+  const [levelProgress, setLevelProgress] = useState<GameLevel[]>([]);
+  const [isLoadingProgress, setIsLoadingProgress] = useState(true);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadGameProgress = async () => {
+      try {
+        // Ensure progress records exist for this user.
+        await initializeGameProgress();
+
+        // Fetch level status from the dashboard endpoint.
+        const result = await getDashboardProgress();
+
+        if (isMounted) {
+          setLevelProgress(result);
+        }
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Unable to load game progress.";
+
+        if (isMounted) {
+          Alert.alert("Game Progress", message);
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingProgress(false);
+        }
+      }
+    };
+
+    loadGameProgress();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const progress =
     dailyTarget > 0
       ? Math.min(dailyCompleted / dailyTarget, 1)
       : 0;
 
   const percentage = Math.round(progress * 100);
+  const unlockedCount = levelProgress.filter((item) => item.is_unlocked).length;
 
   const navigate = (tab: NavigationTab) => {
     if (onNavigate) {
@@ -64,6 +139,15 @@ export default function GameDashboard({
   };
 
   const playLevel = (level: number) => {
+    const selectedLevel = levelProgress.find(
+      (item) => item.level_number === level
+    );
+
+    if (!selectedLevel?.is_unlocked) {
+      Alert.alert("Level Locked", "Complete the previous level to unlock this level.");
+      return;
+    }
+
     if (onPlayLevel) {
       onPlayLevel(level);
     } else {
@@ -80,13 +164,9 @@ export default function GameDashboard({
 
       {/* HEADER */}
       <View style={styles.header}>
-        {/* BACK BUTTON */}
         <TouchableOpacity
           style={styles.backButton}
-          onPress={
-            onBack ??
-            (() => Alert.alert("Mindora", "Back pressed"))
-          }
+          onPress={onBack ?? (() => Alert.alert("Mindora", "Back pressed"))}
           activeOpacity={0.8}
         >
           <Ionicons
@@ -96,13 +176,9 @@ export default function GameDashboard({
           />
         </TouchableOpacity>
 
-        {/* LOGOUT BUTTON */}
         <TouchableOpacity
           style={styles.logoutButton}
-          onPress={
-            onLogout ??
-            (() => Alert.alert("Mindora", "Logout pressed"))
-          }
+          onPress={onLogout ?? (() => Alert.alert("Mindora", "Logout pressed"))}
           activeOpacity={0.8}
         >
           <Image
@@ -127,23 +203,21 @@ export default function GameDashboard({
                 style={styles.smallBadgeIcon}
                 resizeMode="contain"
               />
-
-              <Text style={styles.streakText}>
-                {streak}-Day Streak!
-              </Text>
+              <Text style={styles.streakText}>{streak}-Day Streak!</Text>
             </View>
 
-            <Text style={styles.welcomeTitle}>
-              Hi, {playerName}!
-            </Text>
-
+            <Text style={styles.welcomeTitle}>Hi, {playerName}!</Text>
             <Text style={styles.welcomeSubtitle}>
               Ready to solve today's math puzzles?
             </Text>
           </View>
 
           <Image
-            source={require("../assets/images/avatar_abi.png")}
+            source={
+              profileImage
+                ? { uri: profileImage }
+                : require("../assets/images/avatar_abi.png")
+            }
             style={styles.welcomeAvatar}
             resizeMode="cover"
           />
@@ -158,15 +232,11 @@ export default function GameDashboard({
                 style={styles.targetIcon}
                 resizeMode="contain"
               />
-
               <Text style={styles.targetLabel}>
                 Daily Target: {dailyCompleted} / {dailyTarget} Puzzles
               </Text>
             </View>
-
-            <Text style={styles.targetPercent}>
-              {percentage}%
-            </Text>
+            <Text style={styles.targetPercent}>{percentage}%</Text>
           </View>
 
           <View style={styles.progressTrack}>
@@ -189,7 +259,6 @@ export default function GameDashboard({
             iconBackground="#FFE18B"
             badgeBackground="#FFD21A"
           />
-
           <StatCard
             icon={require("../assets/images/icon_medal.png")}
             value={String(personalBest)}
@@ -198,7 +267,6 @@ export default function GameDashboard({
             iconBackground="#BFE5FF"
             badgeBackground="#BFE5FF"
           />
-
           <StatCard
             icon={require("../assets/images/icon_solved.png")}
             value={String(puzzlesSolved)}
@@ -217,57 +285,61 @@ export default function GameDashboard({
               style={styles.sectionIcon}
               resizeMode="contain"
             />
-
-            <Text style={styles.sectionTitle}>
-              Choose Difficulty
-            </Text>
+            <Text style={styles.sectionTitle}>Choose Difficulty</Text>
           </View>
 
           <View style={styles.openBadge}>
             <Text style={styles.openBadgeText}>
-              3 of 3 open
+              {isLoadingProgress ? "Loading..." : `${unlockedCount} of ${LEVEL_CONFIG.length} open`}
             </Text>
           </View>
         </View>
 
-        {/* LEVEL 1 */}
-        <LevelCard
-          level={1}
-          title="Easy"
-          status="UNLOCKED / COMPLETED"
-          points="10 pts per puzzle"
-          time="45s"
-          questions="5 questions"
-          buttonText="Play Level 1"
-          unlocked
-          onPress={() => playLevel(1)}
-        />
+        {isLoadingProgress && (
+          <ActivityIndicator
+            size="large"
+            color={COLORS.dashboardInk}
+            style={styles.loadingIndicator}
+          />
+        )}
 
-        {/* LEVEL 2 */}
-        <LevelCard
-          level={2}
-          title="Medium"
-          status="UNLOCKED"
-          points="20 pts per puzzle"
-          time="30s"
-          questions="8 questions"
-          buttonText="Start Level 2"
-          currentMission
-          onPress={() => playLevel(2)}
-        />
+        {/* LEVEL CARDS — driven by backend progress */}
+        {LEVEL_CONFIG.map((config) => {
+          const backendLevel = levelProgress.find(
+            (item) => item.level_number === config.level
+          );
+          const isUnlocked = backendLevel?.is_unlocked === true;
+          const isCompleted = backendLevel?.is_completed === true;
 
-        {/* LEVEL 3 - UNLOCKED */}
-        <LevelCard
-          level={3}
-          title="Hard"
-          status="UNLOCKED"
-          points="30 pts per puzzle"
-          time="20s"
-          questions="10 questions"
-          buttonText="Start Level 3"
-          unlocked
-          onPress={() => playLevel(3)}
-        />
+          return (
+            <LevelCard
+              key={config.level}
+              level={config.level}
+              title={config.title}
+              status={
+                isCompleted
+                  ? "COMPLETED"
+                  : isUnlocked
+                    ? "UNLOCKED"
+                    : "LOCKED"
+              }
+              points={config.points}
+              time={config.time}
+              questions={config.questions}
+              buttonText={
+                isCompleted
+                  ? `Replay Level ${config.level}`
+                  : isUnlocked
+                    ? config.buttonText
+                    : "Locked"
+              }
+              unlocked={isUnlocked}
+              locked={!isUnlocked}
+              currentMission={isUnlocked && !isCompleted}
+              onPress={() => playLevel(config.level)}
+            />
+          );
+        })}
       </ScrollView>
 
       {/* BOTTOM NAVIGATION */}
@@ -278,19 +350,16 @@ export default function GameDashboard({
           onPress={() => navigate(NavigationTab.HOME)}
           active
         />
-
         <NavItem
           image={require("../assets/images/nav_ranks.png")}
           label="Ranks"
           onPress={() => navigate(NavigationTab.RANKS)}
         />
-
         <NavItem
           image={require("../assets/images/nav_history.png")}
           label="History"
           onPress={() => navigate(NavigationTab.HISTORY)}
         />
-
         <NavItem
           image={require("../assets/images/nav_profile.png")}
           label="Profile"
@@ -306,6 +375,13 @@ export default function GameDashboard({
 // ======================================
 
 const styles = StyleSheet.create({
+  loadingIndicator: {
+    marginTop: 20,
+    marginBottom: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
   safeArea: {
     flex: 1,
     backgroundColor: COLORS.background,

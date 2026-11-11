@@ -30,6 +30,10 @@ import {
   fetchBananaPuzzle,
 } from "../services/bananaApi";
 import { COLORS } from "../styles/commonStyles";
+import {
+  getDashboardProgress,
+  updateGameProgress,
+} from "../services/gameProgressApi";
 
 // COMPONENTS
 import CommonHeader from "../components/CommonHeader";
@@ -56,17 +60,20 @@ const LEVEL_SETTINGS = {
     difficulty: "Easy",
     time: 45,
     points: 10,
-    questions: 5, },
+    questions: 3,
+  },
   2: {
     difficulty: "Medium",
     time: 30,
     points: 20,
-    questions: 8,},
+    questions: 5,
+  },
   3: {
     difficulty: "Hard",
     time: 20,
     points: 30,
-    questions: 10,},
+    questions: 7,
+  },
 } as const;
 
 // BOTTOM NAVIGATION
@@ -239,43 +246,94 @@ const {
   };
 
   // NEXT PUZZLE / LEVEL COMPLETE
-  const goToNextPuzzle = useCallback(() => {
+  const goToNextPuzzle = useCallback(async () => {
     setKeypadVisible(false);
 
     if (questionNumber >= TOTAL_QUESTIONS) {
+      // Prevent duplicate completion requests.
+      if (levelCompleted.current) {
+        return;
+      }
+
       levelCompleted.current = true;
       setPaused(true);
 
-      // Send this level's result and the accumulated score to GameResult.
-      const elapsedSeconds = startTimeRef.current
-  ? Math.floor((Date.now() - startTimeRef.current) / 1000)
-  : 0;
+      // Score for this level only (initialScore may contain previous levels).
+      const levelScore = Math.max(0, scoreRef.current - initialScore);
 
-   const minutes = Math.floor(elapsedSeconds / 60);
-   const seconds = elapsedSeconds % 60;
-   const formattedTime = `${minutes}m ${seconds}s`;
-  navigation?.navigate?.(AppScreen.GAME_RESULT, {
-    level: levelNumber,
-    score: scoreRef.current,
-    totalScore: scoreRef.current,
-    correct: correctAnswersRef.current,
-    total: TOTAL_QUESTIONS,
-    timeTaken: formattedTime,
-   });
+      const elapsedSeconds = startTimeRef.current
+        ? Math.floor((Date.now() - startTimeRef.current) / 1000)
+        : 0;
+
+      const minutes = Math.floor(elapsedSeconds / 60);
+      const seconds = elapsedSeconds % 60;
+      const formattedTime = `${minutes}m ${seconds}s`;
+
+      let progressSaved = false;
+      let progressError = "";
+
+      try {
+        // Find the real database level_id using this screen's level_number.
+        const dashboardLevels = await getDashboardProgress();
+        const currentLevel = dashboardLevels.find(
+          (item) => item.level_number === levelNumber
+        );
+
+        if (!currentLevel) {
+          throw new Error(
+            `Level ${levelNumber} was not found in your game progress.`
+          );
+        }
+
+        await updateGameProgress(
+          currentLevel.level_id,
+          true,
+          levelScore
+        );
+
+        progressSaved = true;
+      } catch (error) {
+        progressError =
+          error instanceof Error
+            ? error.message
+            : "Unable to save your game progress.";
+
+        console.log("Game progress save error:", error);
+      }
+
+      // Open the result screen after the save attempt.
+      navigation?.navigate?.(AppScreen.GAME_RESULT, {
+        level: levelNumber,
+        score: levelScore,
+        totalScore: scoreRef.current,
+        correct: correctAnswersRef.current,
+        total: TOTAL_QUESTIONS,
+        timeTaken: formattedTime,
+        progressSaved,
+        progressError,
+      });
+
+      if (!progressSaved) {
+        Alert.alert(
+          "Score Not Saved",
+          `${progressError} Your result is shown, but level progress was not updated. Please check your connection and try again.`
+        );
+      }
+
       return;
     }
+
     setQuestionNumber((previousNumber) => previousNumber + 1);
     loadPuzzle();
-
   }, [
     questionNumber,
     TOTAL_QUESTIONS,
     levelNumber,
-    score,
+    initialScore,
+    navigation,
     loadPuzzle,
   ]);
 
- 
   // TIMER
   useEffect(() => {
     if (
@@ -373,7 +431,7 @@ const {
       showGameMessage(
         "Wrong Answer!",
         "That's not correct. Try the next puzzle!",
-         "💪",
+         "🥲",
         "Next Puzzle",
         goToNextPuzzle
       );

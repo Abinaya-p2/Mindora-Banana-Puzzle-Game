@@ -1,3 +1,4 @@
+
 from sqlalchemy import Column, Integer, String, DateTime
 from sqlalchemy.sql import func
 
@@ -11,4 +12,8 @@ class User(Base):
     username = Column(String(100), nullable=False)
     email = Column(String(150), nullable=False)
     password_hash = Column(String(255), nullable=False)
+
+    # Profile image path
+    profile_image = Column(String(500), nullable=True)
+
     created_at = Column(DateTime, server_default=func.now())

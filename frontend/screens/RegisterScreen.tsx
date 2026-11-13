@@ -1,3 +1,4 @@
+
 import React, {
   useMemo,
   useState,
@@ -22,9 +23,13 @@ import {
 
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
+import * as fileSystem from "expo-file-system/legacy";
+
 import CustomInput from "../components/CustomInput";
 import CustomButton from "../components/CustomButton";
 import { COLORS } from "../styles/commonStyles";
+import * as FileSystem from "expo-file-system/legacy";
+import { API_BASE_URL } from "../services/api";
 
 type Props = {
   navigation?: any;
@@ -33,6 +38,13 @@ type Props = {
 type Strength = {
   score: 0 | 1 | 2 | 3;
   label: string;
+};
+
+type RegisterResponse = {
+  user_id: number;
+  username: string;
+  email: string;
+  profile_image?: string | null;
 };
 
 const getStrength = (pw: string): Strength => {
@@ -56,7 +68,10 @@ export default function RegisterScreen({ navigation }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [profileImage, setProfileImage] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const [profileImage, setProfileImage] =
+    useState<ImagePicker.ImagePickerAsset | null>(null);
 
   const strength = useMemo(
     () => getStrength(password),
@@ -65,13 +80,17 @@ export default function RegisterScreen({ navigation }: Props) {
 
   const usernameValid = username.trim().length >= 3;
 
-  // Select a profile photo from the device gallery
-  const handlePickImage = async () => {
+  // PROFILE PHOTO PICKER
+  const handlePickProfileImage = async () => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permission.granted) {
-        Alert.alert("Permission Required", "Please allow gallery access to choose a profile photo.");
+        Alert.alert(
+          "Permission Required",
+          "Please allow Mindora to access your photos to choose a profile picture."
+        );
         return;
       }
 
@@ -83,14 +102,17 @@ export default function RegisterScreen({ navigation }: Props) {
       });
 
       if (!result.canceled && result.assets.length > 0) {
-        setProfileImage(result.assets[0].uri);
+        setProfileImage(result.assets[0]);
       }
-    } catch (error) {
-      Alert.alert("Error", "Unable to open your photo gallery.");
+    } catch {
+      Alert.alert(
+        "Unable to open gallery",
+        "Please try again."
+      );
     }
   };
 
-  // Animations
+  // ANIMATIONS
   const slideAnim = useRef(new Animated.Value(30)).current;
   const formSlideAnim = useRef(new Animated.Value(30)).current;
   const iconAnim = useRef(new Animated.Value(0)).current;
@@ -104,6 +126,7 @@ export default function RegisterScreen({ navigation }: Props) {
         friction: 8,
         useNativeDriver: true,
       }),
+
       Animated.spring(formSlideAnim, {
         toValue: 0,
         tension: 45,
@@ -136,7 +159,7 @@ export default function RegisterScreen({ navigation }: Props) {
     return () => bounce.stop();
   }, [slideAnim, formSlideAnim, iconAnim]);
 
-  // Button animations
+  // BUTTON ANIMATIONS
   const handleButtonPressIn = () => {
     Animated.spring(buttonScale, {
       toValue: 0.96,
@@ -152,9 +175,136 @@ export default function RegisterScreen({ navigation }: Props) {
     }).start();
   };
 
-  // Frontend only: navigate to Login
-  const handleRegister = () => {
-    navigation?.navigate?.("Login");
+  // BACKEND REGISTRATION WITH PROFILE IMAGE
+  const handleRegister = async () => {
+    const cleanUsername = username.trim();
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (cleanUsername.length < 3) {
+      Alert.alert(
+        "Invalid Username",
+        "Username must contain at least 3 characters."
+      );
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      Alert.alert(
+        "Invalid Email",
+        "Please enter a valid email address."
+      );
+      return;
+    }
+
+    if (password.length < 8) {
+      Alert.alert(
+        "Invalid Password",
+        "Password must contain at least 8 characters."
+      );
+      return;
+    }
+
+    if (isLoading) return;
+
+    try {
+      setIsLoading(true);
+
+      // FileSystem uploadAsync creates the multipart request natively.
+      // This avoids React Native FormData file-part compatibility issues.
+      const uploadUrl = `${API_BASE_URL}/api/auth/register`;
+
+      let response;
+
+      if (profileImage) {
+        const mimeType = profileImage.mimeType || "image/jpeg";
+
+        if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+          Alert.alert(
+            "Unsupported Image",
+            "Please select a JPG, PNG, or WEBP image."
+          );
+          return;
+        }
+
+        const extension =
+          mimeType === "image/png"
+            ? "png"
+            : mimeType === "image/webp"
+            ? "webp"
+            : "jpg";
+
+        response = await FileSystem.uploadAsync(
+          uploadUrl,
+          profileImage.uri,
+          {
+            httpMethod: "POST",
+            uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+            fieldName: "profile_image",
+            mimeType,
+            parameters: {
+              username: cleanUsername,
+              email: cleanEmail,
+              password,
+            },
+            headers: {
+              Accept: "application/json",
+            },
+          }
+        );
+      } else {
+        // Registration without a profile image
+        response = await FileSystem.uploadAsync(
+          uploadUrl,
+          "",
+          {
+            httpMethod: "POST",
+            uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+            parameters: {
+              username: cleanUsername,
+              email: cleanEmail,
+              password,
+            },
+            headers: {
+              Accept: "application/json",
+            },
+          }
+        );
+      }
+
+      let result: RegisterResponse & { detail?: string };
+
+      try {
+        result = JSON.parse(response.body);
+      } catch {
+        throw new Error("The server returned an invalid response.");
+      }
+
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(
+          result.detail || `Registration failed (${response.status}).`
+        );
+      }
+
+      Alert.alert(
+        "Registration Successful 🎉",
+        `Welcome to Mindora, ${result.username}!`,
+        [
+          {
+            text: "Continue to Login",
+            onPress: () => navigation?.navigate?.("Login"),
+          },
+        ]
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Registration failed. Please try again.";
+
+      Alert.alert("Registration Failed", message);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -207,32 +357,24 @@ export default function RegisterScreen({ navigation }: Props) {
           >
             <Animated.View
               style={[
-                styles.avatar,
+                styles.avatarWrap,
                 { transform: [{ translateY: iconAnim }] },
               ]}
             >
               <TouchableOpacity
-                style={styles.uploadAvatar}
-                onPress={handlePickImage}
-                activeOpacity={0.85}
+                style={styles.avatar}
+                onPress={handlePickProfileImage}
+                activeOpacity={0.8}
               >
-                {profileImage ? (
-                  <Image
-                    source={{ uri: profileImage }}
-                    style={styles.profileImage}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <Image
-                    source={require("../assets/images/profile_game_icon.png")}
-                    style={styles.defaultProfileIcon}
-                    resizeMode="contain"
-                  />
-                )}
-
-                <View style={styles.gameBadge}>
-                  <Ionicons name="game-controller" size={19} color="#FFFFFF" />
-                </View>
+                <Image
+                  source={
+                    profileImage
+                      ? { uri: profileImage.uri }
+                      : require("../assets/images/profile_game_icon.png")
+                  }
+                  style={styles.gamerImage}
+                  resizeMode="contain"
+                />
               </TouchableOpacity>
             </Animated.View>
 
@@ -251,6 +393,7 @@ export default function RegisterScreen({ navigation }: Props) {
                   size={14}
                   color={COLORS.teal}
                 />
+
                 <Text style={styles.gameDecorationText}>
                   Play • Think • Win
                 </Text>
@@ -403,7 +546,11 @@ export default function RegisterScreen({ navigation }: Props) {
               style={{ transform: [{ scale: buttonScale }] }}
             >
               <CustomButton
-                title="Create Account"
+                title={
+                  isLoading
+                    ? "Creating Account..."
+                    : "Create Account"
+                }
                 onPress={handleRegister}
                 icon={require("../assets/images/rocket.png")}
                 rightElement={
@@ -528,46 +675,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
   },
 
+  avatarWrap: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
   avatar: {
-    width: 76,
-    height: 76,
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    backgroundColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
     overflow: "visible",
+    borderWidth: 0,
   },
 
-  uploadAvatar: {
-    width: 76,
-    height: 76,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  defaultProfileIcon: {
-    width: 76,
-    height: 76,
-  },
-
-  profileImage: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    borderWidth: 3,
-    borderColor: COLORS.yellow,
-  },
-
-  gameBadge: {
-    position: "absolute",
-    right: -1,
-    bottom: -1,
-    width: 29,
-    height: 29,
-    borderRadius: 15,
-    backgroundColor: COLORS.yellowDeep,
-    borderWidth: 2,
-    borderColor: COLORS.cream,
-    alignItems: "center",
-    justifyContent: "center",
+  gamerImage: {
+    width: 92,
+    height: 92,
+    borderRadius: 0,
   },
 
   headerText: {

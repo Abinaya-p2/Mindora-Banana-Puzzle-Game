@@ -4,7 +4,8 @@
       "expo-status-bar",
       "expo-audio",
       "expo-font",
-      "expo-asset"
+      "expo-asset",
+      "expo-secure-store"
     ],
     "android": {
       "softwareKeyboardLayoutMode": "resize"

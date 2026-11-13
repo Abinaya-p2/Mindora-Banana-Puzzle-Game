@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
+  Animated,
+  Easing,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
   StatusBar,
   Platform,
   Image,
+  ImageBackground,
   Switch,
   Alert,
   ImageSourcePropType,
@@ -19,6 +22,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { getCurrentUser, getProfileImageUrl } from '../services/api';
 import { NavigationTab } from '../navigation/navigation';
 
 type Props = {
@@ -44,8 +49,8 @@ const COLORS = {
 
 // TODO: replace with data from your API / auth state
 const USER = {
-  name: 'Abi',
-  email: 'Abina@gmail.com',
+  name: 'Player',
+  email: '',
   level: 4,
   title: 'Solver',
   rank: 14,
@@ -103,6 +108,66 @@ const NAV = [
   { tab: NavigationTab.PROFILE, label: 'Profile', image: require('../assets/images/nav_profile.png') },
 ] as const;
 
+// Small floating animation for decorative game icons.
+const AnimatedIcon = ({
+  source,
+  style,
+  duration = 1800,
+}: {
+  source: ImageSourcePropType;
+  style: any;
+  duration?: number;
+}) => {
+  const floatValue = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(floatValue, {
+          toValue: 1,
+          duration,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(floatValue, {
+          toValue: 0,
+          duration,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [duration, floatValue]);
+
+  return (
+    <Animated.Image
+      source={source}
+      style={[
+        style,
+        {
+          transform: [
+            {
+              translateY: floatValue.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, -5],
+              }),
+            },
+            {
+              rotate: floatValue.interpolate({
+                inputRange: [0, 1],
+                outputRange: ['-3deg', '3deg'],
+              }),
+            },
+          ],
+        },
+      ]}
+      resizeMode="contain"
+    />
+  );
+};
+
 const MetricCard = ({
   label,
   icon,
@@ -133,6 +198,57 @@ export default function ProfileScreen({ navigation }: Props) {
   const [editName, setEditName] = useState(USER.name);
   const [editEmail, setEditEmail] = useState(USER.email);
   const insets = useSafeAreaInsets();
+  const avatarScale = useRef(new Animated.Value(0.75)).current;
+
+  useEffect(() => {
+    Animated.spring(avatarScale, {
+      toValue: 1,
+      friction: 5,
+      tension: 65,
+      useNativeDriver: true,
+    }).start();
+  }, [avatarScale]);
+
+  // Load the currently authenticated user whenever this screen becomes active.
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+
+      const loadCurrentUser = async () => {
+        try {
+          const currentUser = await getCurrentUser();
+
+          if (!isActive) return;
+
+          const remoteAvatar = getProfileImageUrl(currentUser.profile_image);
+
+          setUser((previous) => ({
+            ...previous,
+            name: currentUser.username || previous.name,
+            email: currentUser.email || '',
+            ...(remoteAvatar ? { avatar: { uri: remoteAvatar } } : {}),
+          }));
+
+          setEditName(currentUser.username || '');
+          setEditEmail(currentUser.email || '');
+        } catch (error) {
+          console.log('Unable to load current profile:', error);
+          if (isActive) {
+            Alert.alert(
+              'Profile',
+              'Unable to load your account details. Please check your login session and try again.'
+            );
+          }
+        }
+      };
+
+      loadCurrentUser();
+
+      return () => {
+        isActive = false;
+      };
+    }, [])
+  );
 
   const masteredCount = TROPHIES.filter((t) => t.unlocked).length;
 
@@ -217,7 +333,11 @@ export default function ProfileScreen({ navigation }: Props) {
   };
 
   return (
-    <View style={styles.root}>
+    <ImageBackground
+      source={require('../assets/images/puzzle_yellow_background_2.png')}
+      style={styles.root}
+      resizeMode="cover"
+    >
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.bar} />
 
       {/* HEADER - same design as GameResult */}
@@ -231,8 +351,12 @@ export default function ProfileScreen({ navigation }: Props) {
         </TouchableOpacity>
 
         <View style={styles.headerTitleContainer}>
-          <Text style={styles.logo}>Mindora</Text>
-          <Text style={styles.headerSubtitle}>Active Puzzle</Text>
+          <Text style={styles.logo} numberOfLines={1}>
+            {user.name || 'Player'}
+          </Text>
+          <Text style={styles.headerSubtitle} numberOfLines={1}>
+            {user.email || 'Your profile'}
+          </Text>
         </View>
 
         <TouchableOpacity
@@ -257,11 +381,13 @@ export default function ProfileScreen({ navigation }: Props) {
         >
           <View style={styles.profileTopRow}>
             <View style={styles.avatarContainer}>
-              <Image
-                source={user.avatar || require('../assets/images/avatar_abi.png')}
-                style={styles.avatar}
-                resizeMode="cover"
-              />
+              <Animated.View style={{ transform: [{ scale: avatarScale }] }}>
+                <Image
+                  source={user.avatar || require('../assets/images/avatar_abi.png')}
+                  style={styles.avatar}
+                  resizeMode="cover"
+                />
+              </Animated.View>
               <TouchableOpacity
                 style={styles.changeAvatarButton}
                 onPress={changeAvatar}
@@ -280,10 +406,10 @@ export default function ProfileScreen({ navigation }: Props) {
                   onPress={openEditProfile}
                   activeOpacity={0.85}
                 >
-                  <Image
+                  <AnimatedIcon
                     source={require('../assets/images/edit_gamepad.png')}
                     style={styles.editGamepadIcon}
-                    resizeMode="contain"
+                    duration={1300}
                   />
                   <Text style={styles.editProfileButtonText}>Edit</Text>
                 </TouchableOpacity>
@@ -292,11 +418,7 @@ export default function ProfileScreen({ navigation }: Props) {
               <Text style={styles.email} numberOfLines={1}>{user.email}</Text>
 
               <View style={styles.levelChip}>
-                <Image
-                  source={require('../assets/images/star_badge.png')}
-                  style={styles.levelStarIcon}
-                  resizeMode="contain"
-                />
+                <AnimatedIcon source={require('../assets/images/star_badge.png')} style={styles.levelStarIcon} duration={1500} />
                 <Text style={styles.levelChipText}>
                   Level {USER.level} <Text style={styles.levelDot}>•</Text> {USER.title}
                 </Text>
@@ -314,7 +436,7 @@ export default function ProfileScreen({ navigation }: Props) {
           <MetricCard
             label="Total Score"
             iconBg="#F9D95C"
-            icon={<Image source={require('../assets/images/trophy.png')} style={styles.metricCartoonIcon} resizeMode="contain" />}
+            icon={<AnimatedIcon source={require('../assets/images/trophy.png')} style={styles.metricCartoonIcon} />}
           >
             <Text style={styles.metricValue}>
               {USER.totalScore} <Text style={styles.metricUnit}>pts</Text>
@@ -324,7 +446,7 @@ export default function ProfileScreen({ navigation }: Props) {
           <MetricCard
             label="Personal Best"
             iconBg="#33BFFF"
-            icon={<Image source={require('../assets/images/personal_best.png')} style={styles.metricCartoonIcon} resizeMode="contain" />}
+            icon={<AnimatedIcon source={require('../assets/images/personal_best.png')} style={styles.metricCartoonIcon} />}
           >
             <Text style={styles.metricValue}>
               {USER.personalBest} <Text style={styles.metricUnit}>pts</Text>
@@ -334,7 +456,7 @@ export default function ProfileScreen({ navigation }: Props) {
           <MetricCard
             label="Progression"
             iconBg="#F9D95C"
-            icon={<Image source={require('../assets/images/progression.png')} style={styles.metricCartoonIcon} resizeMode="contain" />}
+            icon={<AnimatedIcon source={require('../assets/images/progression.png')} style={styles.metricCartoonIcon} />}
           >
             <Text style={styles.progText}>{USER.progression}</Text>
             <Text style={styles.progStatus}>{USER.progressionStatus}</Text>
@@ -343,7 +465,7 @@ export default function ProfileScreen({ navigation }: Props) {
           <MetricCard
             label="Win Rate"
             iconBg="#F9D95C"
-            icon={<Image source={require('../assets/images/win_rate.png')} style={styles.metricCartoonIcon} resizeMode="contain" />}
+            icon={<AnimatedIcon source={require('../assets/images/win_rate.png')} style={styles.metricCartoonIcon} />}
           >
             <Text style={styles.metricValue}>{USER.winRate}%</Text>
             <Text style={styles.accuracy}>Accuracy</Text>
@@ -362,10 +484,10 @@ export default function ProfileScreen({ navigation }: Props) {
           {TROPHIES.map((t) => (
             <View key={t.title} style={styles.trophyCard}>
               <View style={[styles.trophyIcon, { backgroundColor: t.tint }]}>
-                <Image
+                <AnimatedIcon
                   source={t.image}
                   style={[styles.trophyCartoonIcon, !t.unlocked && styles.lockedTrophyIcon]}
-                  resizeMode="contain"
+                  duration={1600}
                 />
               </View>
               <View style={{ flex: 1, marginLeft: 16 }}>
@@ -384,7 +506,7 @@ export default function ProfileScreen({ navigation }: Props) {
 
           <View style={styles.settingRow}>
             <View style={styles.settingIcon}>
-              <Image source={require('../assets/images/sound_effects.png')} style={styles.settingCartoonIcon} resizeMode="contain" />
+              <AnimatedIcon source={require('../assets/images/sound_effects.png')} style={styles.settingCartoonIcon} />
             </View>
             <View style={styles.settingText}>
               <Text style={styles.settingName}>Sound Effects</Text>
@@ -400,7 +522,7 @@ export default function ProfileScreen({ navigation }: Props) {
 
           <View style={styles.settingRow}>
             <View style={styles.settingIcon}>
-              <Image source={require('../assets/images/background_music.png')} style={styles.settingCartoonIcon} resizeMode="contain" />
+              <AnimatedIcon source={require('../assets/images/background_music.png')} style={styles.settingCartoonIcon} />
             </View>
             <View style={styles.settingText}>
               <Text style={styles.settingName}>Background Music</Text>
@@ -416,7 +538,7 @@ export default function ProfileScreen({ navigation }: Props) {
 
           <View style={styles.settingRow}>
             <View style={styles.settingIcon}>
-              <Image source={require('../assets/images/vibration.png')} style={styles.settingCartoonIcon} resizeMode="contain" />
+              <AnimatedIcon source={require('../assets/images/vibration.png')} style={styles.settingCartoonIcon} />
             </View>
             <View style={styles.settingText}>
               <Text style={styles.settingName}>Vibration</Text>
@@ -432,7 +554,7 @@ export default function ProfileScreen({ navigation }: Props) {
 
           <View style={styles.settingRow}>
             <View style={styles.settingIcon}>
-              <Image source={require('../assets/images/high_contrast.png')} style={styles.settingCartoonIcon} resizeMode="contain" />
+              <AnimatedIcon source={require('../assets/images/high_contrast.png')} style={styles.settingCartoonIcon} />
             </View>
             <View style={styles.settingText}>
               <Text style={styles.settingName}>High Contrast Numbers</Text>
@@ -523,7 +645,7 @@ export default function ProfileScreen({ navigation }: Props) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </View>
+    </ImageBackground>
   );
 }
 
@@ -536,7 +658,7 @@ const shadow = {
 } as const;
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.white },
+  root: { flex: 1, backgroundColor: '#FFF4C2' },
 
   /* HEADER - matching GameResult */
   header: {

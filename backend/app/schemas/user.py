@@ -2,32 +2,61 @@
 from pydantic import BaseModel, EmailStr, Field
 
 
-# Registration Schema
+# ==========================================
+# REGISTRATION SCHEMA
+# ==========================================
+
 class UserCreate(BaseModel):
-    username: str = Field(min_length=3, max_length=100)
+    username: str = Field(
+        min_length=3,
+        max_length=100
+    )
+
     email: EmailStr
-    password: str = Field(min_length=8)
+
+    password: str = Field(
+        min_length=8
+    )
 
 
-# User Response Schema
+# ==========================================
+# USER RESPONSE SCHEMA
+# ==========================================
+
 class UserResponse(BaseModel):
+
     user_id: int
     username: str
     email: EmailStr
+
+    # Profile image URL
+    profile_image: str | None = None
 
     model_config = {
         "from_attributes": True
     }
 
 
-# Login Schema
+# ==========================================
+# LOGIN SCHEMA
+# ==========================================
+
 class LoginRequest(BaseModel):
+
     email: EmailStr
-    password: str = Field(min_length=8)
+
+    password: str = Field(
+        min_length=8
+    )
 
 
-# JWT Token Response Schema
+# ==========================================
+# JWT TOKEN RESPONSE SCHEMA
+# ==========================================
+
 class TokenResponse(BaseModel):
+
     access_token: str
     token_type: str
+
     user: UserResponse

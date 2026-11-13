@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+
+import React, { useCallback, useState } from 'react';
+
 import {
   View,
   Text,
@@ -9,114 +11,71 @@ import {
   Image,
   ImageBackground,
   ImageSourcePropType,
+  ActivityIndicator,
+  Alert,
+  RefreshControl,
 } from 'react-native';
+
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { AppScreen, NavigationTab } from '../navigation/navigation';
+
+import {
+  AppScreen,
+  NavigationTab,
+} from '../navigation/navigation';
+
 import NavItem from '../components/NavItem';
-import { COLORS } from "../styles/commonStyles";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { COLORS } from '../styles/commonStyles';
+
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+
+import {
+  apiRequest,
+  getToken,
+  getProfileImageUrl,
+  removeToken,
+} from '../services/api';
+
+
+// ==========================================
+// TYPES
+// ==========================================
 
 type Props = {
-  navigation?: any;};
-type Period = 'all' | 'week' | 'today';
+  navigation?: any;
+};
 
-type Player = {
+type ApiPlayer = {
   rank: number;
-  name: string;
-  title: string;
-  level: number;
-  badges: number;
-  points: number;
-  tag: string;
-  tagColor: 'teal' | 'brown';
-  avatar?: ImageSourcePropType;
-  isMe?: boolean;
+  user_id: number;
+  username: string;
+  profile_image?: string | null;
+  total_score: number;
 };
 
-// LEADERBOARD PLAYERS
-const PLAYERS: Player[] = [
-  { rank: 1,
-    name: 'Maya',
-    title: 'Master',
-    level: 3,
-    badges: 8,
-    points: 680,
-    tag: '#1 Champion',
-    tagColor: 'teal',
-    avatar: require('../assets/images/avatar_maya.png'),},
-  {
-    rank: 2,
-    name: 'Sam',
-    title: 'Master',
-    level: 3,
-    badges: 6,
-    points: 590,
-    tag: 'Runner-up',
-    tagColor: 'brown',
-    avatar: require('../assets/images/avatar_sam.png'),
-  },
-  {
-    rank: 3,
-    name: 'Elena',
-    title: 'Solver',
-    level: 2,
-    badges: 5,
-    points: 510,
-    tag: '3rd Place',
-    tagColor: 'brown',
-    avatar: require('../assets/images/avatar_elena.png'),
-  },
-  {
-    rank: 4,
-    name: 'Abi',
-    title: 'Level 4',
-    level: 4,
-    badges: 4,
-    points: 420,
-    tag: 'Near podium!',
-    tagColor: 'teal',
-    avatar: require('../assets/images/avatar_abi.png'),
-    isMe: true,
-  },
-  {
-    rank: 5,
-    name: 'David',
-    title: 'Coder',
-    level: 2,
-    badges: 3,
-    points: 380,
-    tag: 'Top 5%',
-    tagColor: 'brown',
-    avatar: require('../assets/images/avatar_david.png'),
-  },
-  {
-    rank: 6,
-    name: 'Kevin',
-    title: 'Rookie',
-    level: 1,
-    badges: 2,
-    points: 310,
-    tag: 'Challenger',
-    tagColor: 'brown',
-    avatar: require('../assets/images/avatar_kevin.png'),
-  },
-];
-const ME = {
-  name: 'Abi',
-  title: 'Level 4 Scholar',
-  level: 4,
-  points: 420,
-  accuracy: 94,
-  rank: 4,
-  total: 248,
-  top: 2,
+type LeaderboardResponse = {
+  success: boolean;
+  total_users: number;
+  leaderboard: ApiPlayer[];
 };
-const TABS: { key: Period; label: string }[] = [
-  { key: 'all', label: 'All Time' },
-  { key: 'week', label: 'This Week' },
-  { key: 'today', label: 'Today' },
-];
+
+type MyRankResponse = {
+  success: boolean;
+  my_rank: ApiPlayer | null;
+};
+
+type CurrentUserResponse = {
+  user_id: number;
+  username: string;
+  email?: string;
+  profile_image?: string | null;
+};
+
+
+// ==========================================
+// BOTTOM NAVIGATION
+// ==========================================
 
 const NAV = [
   {
@@ -145,7 +104,11 @@ const NAV = [
   },
 ];
 
+
+// ==========================================
 // AVATAR COMPONENT
+// ==========================================
+
 const Avatar = ({
   player,
   size,
@@ -155,14 +118,16 @@ const Avatar = ({
     avatar?: ImageSourcePropType;
   };
   size: number;
-}) =>
-  player.avatar ? (
+}) => {
+  return player.avatar ? (
     <Image
       source={player.avatar}
       style={{
         width: size,
         height: size,
         borderRadius: size / 2,
+        borderWidth: 1,
+        borderColor: '#000000',
       }}
       resizeMode="cover"
     />
@@ -188,8 +153,13 @@ const Avatar = ({
       </Text>
     </View>
   );
+};
 
-// RANK BADGE COMPONENT — separate PNG assets for ranks 1 to 6
+
+// ==========================================
+// RANK BADGES
+// ==========================================
+
 const RANK_IMAGES: Record<number, ImageSourcePropType> = {
   1: require('../assets/images/rank_1.png'),
   2: require('../assets/images/rank_2.png'),
@@ -199,7 +169,7 @@ const RANK_IMAGES: Record<number, ImageSourcePropType> = {
   6: require('../assets/images/rank_6.png'),
 };
 
-const RankBadge = ({ rank }: { rank: number; isMe?: boolean }) => (
+const RankBadge = ({ rank }: { rank: number }) => (
   <View style={styles.rankBox}>
     <Image
       source={RANK_IMAGES[rank] ?? RANK_IMAGES[6]}
@@ -209,237 +179,754 @@ const RankBadge = ({ rank }: { rank: number; isMe?: boolean }) => (
   </View>
 );
 
+
+// ==========================================
 // MAIN LEADERBOARD SCREEN
-export default function LeaderboardScreen({ navigation }: Props) {
-  const [period, setPeriod] = useState<Period>('all');
+// ==========================================
+
+export default function LeaderboardScreen({
+  navigation,
+}: Props) {
+
+  const [players, setPlayers] = useState<ApiPlayer[]>([]);
+  const [myRank, setMyRank] = useState<ApiPlayer | null>(null);
+
+  const [totalUsers, setTotalUsers] = useState(0);
+
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [error, setError] = useState<string | null>(null);
+
+  const [profileImage, setProfileImage] = useState<string | null>(null);
+
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null);
+  const [currentUsername, setCurrentUsername] = useState('You');
+
   const insets = useSafeAreaInsets();
+
+
+  // ==========================================
+  // LOAD LEADERBOARD DATA
+  // ==========================================
+
+  const loadScreenData = useCallback(
+    async (showLoader: boolean = true) => {
+
+      if (showLoader) {
+        setLoading(true);
+      }
+
+      setError(null);
+
+      try {
+
+        // Get authentication token
+        const token = await getToken();
+
+        if (!token) {
+
+          setPlayers([]);
+          setMyRank(null);
+          setTotalUsers(0);
+          setProfileImage(null);
+          setCurrentUserId(null);
+
+          setError('Please login to view the leaderboard.');
+
+          return;
+        }
+
+
+        // Fetch all three APIs simultaneously
+        const [
+          leaderboardResult,
+          myRankResult,
+          profileResult,
+        ] = await Promise.allSettled([
+
+          apiRequest<LeaderboardResponse>(
+            '/api/leaderboard/',
+            'GET',
+            undefined,
+            token
+          ),
+
+          apiRequest<MyRankResponse>(
+            '/api/leaderboard/me',
+            'GET',
+            undefined,
+            token
+          ),
+
+          apiRequest<CurrentUserResponse>(
+            '/api/auth/me',
+            'GET',
+            undefined,
+            token
+          ),
+
+        ]);
+
+
+        // ======================================
+        // LEADERBOARD RESPONSE
+        // ======================================
+
+        if (leaderboardResult.status === 'rejected') {
+          throw leaderboardResult.reason;
+        }
+
+        const leaderboardResponse = leaderboardResult.value;
+
+        if (!leaderboardResponse?.success) {
+          throw new Error('Unable to load leaderboard data.');
+        }
+
+        const list = leaderboardResponse.leaderboard ?? [];
+
+        setPlayers(list);
+
+        setTotalUsers(
+          leaderboardResponse.total_users ?? list.length
+        );
+
+
+        // ======================================
+        // MY RANK RESPONSE
+        // ======================================
+
+        if (myRankResult.status === 'fulfilled') {
+
+          const rankData = myRankResult.value?.my_rank ?? null;
+
+          setMyRank(rankData);
+
+          if (rankData?.user_id) {
+            setCurrentUserId(rankData.user_id);
+          }
+
+        } else {
+          setMyRank(null);
+        }
+
+
+        // ======================================
+        // PROFILE RESPONSE
+        // ======================================
+
+        if (profileResult.status === 'fulfilled') {
+
+          const profile = profileResult.value;
+
+          if (profile?.user_id) {
+            setCurrentUserId(profile.user_id);
+          }
+
+          if (profile?.username) {
+            setCurrentUsername(profile.username);
+          }
+
+          const imageUrl = profile?.profile_image
+            ? getProfileImageUrl(profile.profile_image)
+            : null;
+
+          setProfileImage(imageUrl);
+
+        } else {
+
+          setProfileImage(null);
+        }
+
+      } catch (err: unknown) {
+
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Something went wrong while loading the leaderboard.';
+
+        setError(message);
+
+      } finally {
+
+        setLoading(false);
+        setRefreshing(false);
+
+      }
+
+    },
+    []
+  );
+
+
+  // ==========================================
+  // REFRESH WHEN SCREEN OPENS
+  // ==========================================
+
+  useFocusEffect(
+    useCallback(() => {
+
+      loadScreenData(true);
+
+    }, [loadScreenData])
+  );
+
+
+  // ==========================================
+  // PULL TO REFRESH
+  // ==========================================
+
+  const handleRefresh = () => {
+
+    setRefreshing(true);
+
+    loadScreenData(false);
+
+  };
+
+
+  // ==========================================
+  // LOGOUT
+  // ==========================================
+
+  const handleLogout = () => {
+
+    Alert.alert(
+      'Logout',
+      'Are you sure you want to logout?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Logout',
+          style: 'destructive',
+
+          onPress: async () => {
+
+            try {
+
+              await removeToken();
+
+              setProfileImage(null);
+
+              navigation?.reset?.({
+                index: 0,
+                routes: [
+                  {
+                    name: AppScreen.LOGIN,
+                  },
+                ],
+              });
+
+            } catch {
+
+              Alert.alert(
+                'Logout Failed',
+                'Unable to clear the login session.'
+              );
+
+            }
+
+          },
+        },
+      ]
+    );
+
+  };
+
+
+  // ==========================================
+  // CURRENT USER DETAILS
+  // ==========================================
+
+  const myPlayer =
+    players.find(
+      player => player.user_id === currentUserId
+    ) ?? myRank;
+
+  const displayName =
+    myPlayer?.username ?? currentUsername;
+
+  const displayImage =
+    profileImage
+      ? profileImage
+      : myPlayer?.profile_image
+        ? getProfileImageUrl(myPlayer.profile_image)
+        : null;
+
+
+  const topPercentage =
+    myPlayer && totalUsers > 0
+      ? Math.max(
+          1,
+          Math.ceil((myPlayer.rank / totalUsers) * 100)
+        )
+      : null;
+
+
+  // ==========================================
+  // RENDER SCREEN
+  // ==========================================
+
   return (
+
     <ImageBackground
-      source={require('../assets/images/leaderboard_bg.png')}
+      source={require('../assets/images/puzzle_yellow_background_4.png')}
       style={styles.root}
       imageStyle={styles.backgroundImage}
       resizeMode="cover"
     >
+
       <StatusBar
         barStyle="dark-content"
         backgroundColor={COLORS.bar}
       />
 
+
       {/* HEADER */}
+
       <View style={styles.header}>
+
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => navigation?.goBack?.()}
           activeOpacity={0.8}
           accessibilityLabel="Go back"
         >
+
           <Ionicons
             name="arrow-back"
             size={29}
             color={COLORS.ink}
           />
+
         </TouchableOpacity>
+
+
         <TouchableOpacity
           style={styles.logoutButton}
-          onPress={() => navigation?.replace?.(AppScreen.LOGIN)}
+          onPress={handleLogout}
           activeOpacity={0.8}
           accessibilityLabel="Log out"
         >
+
           <Image
             source={require('../assets/images/icon_logout.png')}
             style={styles.logoutIcon}
             resizeMode="contain"
           />
+
         </TouchableOpacity>
+
       </View>
+
+
       {/* LEADERBOARD CONTENT */}
+
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+          />
+        }
       >
+
         <Text style={styles.title}>
           Leaderboard 🏆
         </Text>
-        {/* PERIOD TABS */}
-        <View style={styles.tabs}>
-          {TABS.map((t) => {
-            const on = period === t.key;
 
-            return (
-              <TouchableOpacity
-                key={t.key}
-                style={[
-                  styles.tab,
-                  on ? styles.tabOn : styles.tabOff,
-                ]}
-                onPress={() => setPeriod(t.key)}
-                activeOpacity={0.8}
-              >
-                <Text
-                  style={[
-                    styles.tabText,
-                    on && { color: '#fff' },
-                  ]}
-                >
-                  {t.label}
-                </Text>
-                {t.key === 'today' && (
-                  <View style={styles.liveDot} />
-                )}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        {/* YOUR RANK CARD */}
-        <LinearGradient
-          colors={['#FFE680', '#FFD23F', '#FDC12E']}
-          start={{ x: 0, y: 0.5 }}
-          end={{ x: 1, y: 0.5 }}
-          style={styles.meCard}
-        >
-          <View style={styles.leaf} />
-          <View style={styles.meTop}>
-            <View style={styles.rankPill}>
-              <Ionicons
-                name="flag-outline"
-                size={15}
-                color="#FFE680"
-              />
-              <Text style={styles.rankPillText}>
-                Your Rank: #{ME.rank} of {ME.total} players
-              </Text>
-            </View>
-            <View style={styles.topPill}>
-              <Text style={styles.topPillText}>
-                Top {ME.top}%
-              </Text>
-            </View>
-          </View>
-          <View style={styles.meBody}>
-            <View>
-              {/* ABI PROFILE IMAGE */}
-              <Avatar
-                player={{
-                  name: ME.name,
-                  avatar: require('../assets/images/avatar_abi.png'),
-                }}
-                size={70}
-              />
-              <View style={styles.levelBadge}>
-                <Text style={styles.levelBadgeText}>
-                  {ME.level}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.meInfo}>
-              <View style={styles.meNameRow}>
-                <Text style={styles.meName}>
-                  {ME.name}
-                </Text>
-                <View style={styles.youChip}>
-                  <Text style={styles.youChipText}>
-                    You
-                  </Text>
-                </View>
-              </View>
-              <Text style={styles.meTitle}>
-                {ME.title}
-              </Text>
-            </View>
-            <View style={styles.stats}>
-              <View style={styles.stat}>
-                <Text style={styles.statNum}>
-                  {ME.points}
-                </Text>
-                <Text style={styles.statLabel}>
-                  points
-                </Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.stat}>
-                <Text style={styles.statNum}>
-                  {ME.accuracy}%
-                </Text>
-                <Text style={styles.statLabel}>
-                  accuracy
-                </Text>
-              </View>
-            </View>
-          </View>
-        </LinearGradient>
 
-        {/* RANKING ROWS */}
-        <View style={styles.list}>
-          {PLAYERS.map((p) => (
-            <View
-              key={p.rank}
-              style={[
-                styles.row,
-                p.isMe && styles.rowMe,
-              ]}
+        {/* LOADING */}
+
+        {loading ? (
+
+          <View style={styles.stateContainer}>
+
+            <ActivityIndicator
+              size="large"
+              color={COLORS.brown}
+            />
+
+            <Text style={styles.stateText}>
+              Loading leaderboard...
+            </Text>
+
+          </View>
+
+        ) : error ? (
+
+          /* ERROR */
+
+          <View style={styles.stateContainer}>
+
+            <Ionicons
+              name="cloud-offline-outline"
+              size={38}
+              color={COLORS.brown}
+            />
+
+            <Text style={styles.stateTitle}>
+              Could not load leaderboard
+            </Text>
+
+            <Text style={styles.stateText}>
+              {error}
+            </Text>
+
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => loadScreenData(true)}
             >
-              <RankBadge
-                rank={p.rank}
-                isMe={p.isMe}
-              />
-              {/* PLAYER PROFILE IMAGE */}
-              <Avatar
-                player={p}
-                size={67}
-              />
-              <View style={styles.rowName}>
-                <Text style={styles.name} numberOfLines={1}>
-                  {p.name}
-                </Text>
-                <Text style={styles.sub} numberOfLines={1}>
-                  {p.title}
-                </Text>
-                <View style={styles.playerMeta}>
-                  <View style={styles.lvChip}>
-                    <Text style={styles.lvChipText}>
-                      {p.isMe ? 'YOU' : `Lv.${p.level}`}
-                    </Text>
-                  </View>
-                  <View style={styles.badgesRow}>
-                    <Ionicons
-                      name="trophy-outline"
-                      size={13}
-                      color={COLORS.gold}
-                    />
-                    <Text style={styles.badgesText}>
-                      {p.badges} Badges
-                    </Text>
-                  </View>
+
+              <Text style={styles.retryButtonText}>
+                Try Again
+              </Text>
+
+            </TouchableOpacity>
+
+          </View>
+
+        ) : (
+
+          <>
+
+            {/* ==================================
+                YOUR RANK CARD
+            ================================== */}
+
+            <LinearGradient
+              colors={['#FFE680', '#FFD23F', '#FDC12E']}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={styles.meCard}
+            >
+
+              <View style={styles.leaf} />
+
+
+              <View style={styles.meTop}>
+
+                <View style={styles.rankPill}>
+
+                  <Ionicons
+                    name="flag-outline"
+                    size={15}
+                    color="#FFE680"
+                  />
+
+                  <Text style={styles.rankPillText}>
+                    {myPlayer
+                      ? `Your Rank: #${myPlayer.rank} of ${totalUsers}`
+                      : 'Your Rank: Not ranked yet'}
+                  </Text>
+
                 </View>
+
+
+                {topPercentage !== null && (
+
+                  <View style={styles.topPill}>
+
+                    <Text style={styles.topPillText}>
+                      Top {topPercentage}%
+                    </Text>
+
+                  </View>
+
+                )}
+
               </View>
 
-              <View style={styles.rowScore}>
-                <Text style={styles.points}>
-                  {p.points}
-                </Text>
 
-                <Text
-                  style={[
-                    styles.tag,
-                    {
-                      color:
-                        p.tagColor === 'teal'
-                          ? COLORS.teal
-                          : COLORS.brown,
-                    },
-                  ]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}
-                >
-                  {p.rank === 1 ? 'Champion' : p.rank === 2 ? 'Runner-up' : p.rank === 3 ? '3rd Place' : p.tag}
-                </Text>
+              <View style={styles.meBody}>
+
+                {/* YOUR PROFILE IMAGE */}
+
+                <View>
+
+                  <Avatar
+                    player={{
+                      name: displayName,
+                      ...(displayImage
+                        ? {
+                            avatar: {
+                              uri: displayImage,
+                            },
+                          }
+                        : {}),
+                    }}
+                    size={70}
+                  />
+
+                  <View style={styles.levelBadge}>
+
+                    <Ionicons
+                      name="person"
+                      size={11}
+                      color="#fff"
+                    />
+
+                  </View>
+
+                </View>
+
+
+                {/* YOUR NAME */}
+
+                <View style={styles.meInfo}>
+
+                  <View style={styles.meNameRow}>
+
+                    <Text
+                      style={styles.meName}
+                      numberOfLines={1}
+                    >
+                      {displayName}
+                    </Text>
+
+                    <View style={styles.youChip}>
+
+                      <Text style={styles.youChipText}>
+                        You
+                      </Text>
+
+                    </View>
+
+                  </View>
+
+                  <Text style={styles.meTitle}>
+                    All-time standing
+                  </Text>
+
+                </View>
+
+
+                {/* YOUR SCORE */}
+
+                <View style={styles.stats}>
+
+                  <View style={styles.stat}>
+
+                    <Text style={styles.statNum}>
+                      {myPlayer?.total_score ?? 0}
+                    </Text>
+
+                    <Text style={styles.statLabel}>
+                      points
+                    </Text>
+
+                  </View>
+
+                  <View style={styles.statDivider} />
+
+                  <View style={styles.stat}>
+
+                    <Text style={styles.statNum}>
+                      {myPlayer?.rank ?? '—'}
+                    </Text>
+
+                    <Text style={styles.statLabel}>
+                      rank
+                    </Text>
+
+                  </View>
+
+                </View>
+
               </View>
+
+            </LinearGradient>
+
+
+            {/* ==================================
+                PLAYER RANKING LIST
+            ================================== */}
+
+            <View style={styles.list}>
+
+              {players.length === 0 ? (
+
+                <View style={styles.emptyContainer}>
+
+                  <Ionicons
+                    name="trophy-outline"
+                    size={36}
+                    color={COLORS.brown}
+                  />
+
+                  <Text style={styles.stateTitle}>
+                    No players yet
+                  </Text>
+
+                  <Text style={styles.stateText}>
+                    Complete a level and earn points to appear here.
+                  </Text>
+
+                </View>
+
+              ) : (
+
+                players.map((player) => {
+
+                  const isMe =
+                    player.user_id === currentUserId;
+
+                  const tag =
+                    player.rank === 1
+                      ? 'Champion'
+                      : player.rank === 2
+                        ? 'Runner-up'
+                        : player.rank === 3
+                          ? '3rd Place'
+                          : 'Player';
+
+
+                  // ==================================
+                  // EACH PLAYER PROFILE IMAGE
+                  // ==================================
+
+                  const playerImage =
+                    player.profile_image
+                      ? getProfileImageUrl(player.profile_image)
+                      : null;
+
+
+                  return (
+
+                    <View
+                      key={player.user_id}
+                      style={[
+                        styles.row,
+                        isMe && styles.rowMe,
+                      ]}
+                    >
+
+                      {/* RANK BADGE */}
+
+                      <RankBadge rank={player.rank} />
+
+
+                      {/* PLAYER PROFILE IMAGE */}
+
+                      <Avatar
+                        player={{
+                          name: player.username,
+                          ...(playerImage
+                            ? {
+                                avatar: {
+                                  uri: playerImage,
+                                },
+                              }
+                            : {}),
+                        }}
+                        size={67}
+                      />
+
+
+                      {/* PLAYER NAME */}
+
+                      <View style={styles.rowName}>
+
+                        <Text
+                          style={styles.name}
+                          numberOfLines={1}
+                        >
+                          {player.username}
+                        </Text>
+
+                        <Text
+                          style={styles.sub}
+                          numberOfLines={1}
+                        >
+                          {isMe
+                            ? 'Your account'
+                            : 'Mindora Player'}
+                        </Text>
+
+
+                        <View style={styles.playerMeta}>
+
+                          <View style={styles.lvChip}>
+
+                            <Text style={styles.lvChipText}>
+                              {isMe ? 'YOU' : 'PLAYER'}
+                            </Text>
+
+                          </View>
+
+
+                          <View style={styles.badgesRow}>
+
+                            <Ionicons
+                              name="trophy-outline"
+                              size={13}
+                              color={COLORS.gold}
+                            />
+
+                            <Text style={styles.badgesText}>
+                              All-time
+                            </Text>
+
+                          </View>
+
+                        </View>
+
+                      </View>
+
+
+                      {/* PLAYER SCORE */}
+
+                      <View style={styles.rowScore}>
+
+                        <Text style={styles.points}>
+                          {player.total_score}
+                        </Text>
+
+                        <Text
+                          style={[
+                            styles.tag,
+                            {
+                              color:
+                                player.rank <= 3
+                                  ? COLORS.teal
+                                  : COLORS.brown,
+                            },
+                          ]}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.8}
+                        >
+                          {tag}
+                        </Text>
+
+                      </View>
+
+                    </View>
+
+                  );
+
+                })
+
+              )}
+
             </View>
-          ))}
-        </View>
+
+          </>
+
+        )}
+
       </ScrollView>
-      {/* BOTTOM NAVIGATION */}
+
+
+      {/* ==================================
+          BOTTOM NAVIGATION
+      ================================== */}
+
       <View
         style={[
           styles.bottomNav,
@@ -449,26 +936,42 @@ export default function LeaderboardScreen({ navigation }: Props) {
           },
         ]}
       >
+
         {NAV.map((item) => (
+
           <NavItem
             key={item.tab}
             image={item.image}
             label={item.label}
             active={item.tab === NavigationTab.RANKS}
             onPress={() => {
+
               if (item.tab !== NavigationTab.RANKS) {
+
                 navigation?.navigate?.(item.route);
+
               }
+
             }}
           />
+
         ))}
+
       </View>
+
     </ImageBackground>
+
   );
+
 }
 
+
+// ==========================================
 // STYLES
+// ==========================================
+
 const styles = StyleSheet.create({
+
   root: {
     flex: 1,
     backgroundColor: '#FFE680',
@@ -478,7 +981,9 @@ const styles = StyleSheet.create({
     opacity: 1,
   },
 
-  /* HEADER */
+
+  // HEADER
+
   header: {
     height: 66,
     backgroundColor: COLORS.bar,
@@ -509,7 +1014,9 @@ const styles = StyleSheet.create({
     height: 49,
   },
 
-  /* SCROLL */
+
+  // SCROLL
+
   scroll: {
     paddingHorizontal: 14,
     paddingTop: 12,
@@ -523,54 +1030,9 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
 
-  /* TABS */
-  tabs: {
-    marginTop: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#dfd5b1',
-    borderRadius: 24,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    shadowColor: '#857979',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 4,
-  },
 
-  tab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 18,
-  },
+  // MY RANK CARD
 
-  tabOn: {
-    backgroundColor: COLORS.ink,
-  },
-
-  tabOff: {
-    backgroundColor: '#f8e073',
-  },
-
-  tabText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.brown,
-  },
-
-  liveDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#555',
-    marginLeft: 8,
-  },
-
-  /* MY RANK CARD */
   meCard: {
     marginTop: 18,
     borderRadius: 18,
@@ -644,15 +1106,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  levelBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#fff',
-  },
-
   meInfo: {
     flex: 1,
     marginLeft: 14,
+    minWidth: 0,
   },
 
   meNameRow: {
@@ -665,6 +1122,7 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '800',
     color: COLORS.ink,
+    flexShrink: 1,
   },
 
   youChip: {
@@ -712,7 +1170,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#111111',
   },
 
-  /* RANKING LIST */
+
+  // RANKING LIST
+
   list: {
     marginTop: 18,
     gap: 12,
@@ -746,12 +1206,6 @@ const styles = StyleSheet.create({
   rankImage: {
     width: 42,
     height: 42,
-  },
-
-  rankNum: {
-    fontSize: 23,
-    fontWeight: '700',
-    color: COLORS.brown,
   },
 
   avatarFallback: {
@@ -837,7 +1291,56 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  /* BOTTOM NAVIGATION */
+
+  // LOADING / ERROR
+
+  stateContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 42,
+    paddingHorizontal: 20,
+  },
+
+  stateTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.ink,
+    textAlign: 'center',
+    marginTop: 10,
+  },
+
+  stateText: {
+    fontSize: 14,
+    color: COLORS.brown,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+
+  retryButton: {
+    marginTop: 16,
+    backgroundColor: COLORS.ink,
+    borderRadius: 18,
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+  },
+
+  retryButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+
+  emptyContainer: {
+    alignItems: 'center',
+    paddingVertical: 28,
+    paddingHorizontal: 18,
+    backgroundColor: COLORS.row,
+    borderRadius: 18,
+  },
+
+
+  // BOTTOM NAVIGATION
+
   bottomNav: {
     minHeight: 78,
     backgroundColor: '#FFEA91',
@@ -848,4 +1351,5 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     elevation: 10,
   },
+
 });

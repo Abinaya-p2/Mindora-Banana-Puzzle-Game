@@ -24,10 +24,23 @@ type GameResultProps = {
   timeTaken?: string;
   personalBest?: boolean;
   previousBest?: number;
+  profileImage?: string | null;
   onNavigate?: (tab: NavigationTab) => void;
   onNextLevel?: () => void;
   onPlayAgain?: () => void;
   onDashboard?: () => void;
+  route?: {
+    params?: {
+      level?: number;
+      score?: number;
+      totalScore?: number;
+      correct?: number;
+      total?: number;
+      timeTaken?: string;
+      progressSaved?: boolean;
+      progressError?: string;
+    };
+  };
 };
 
 
@@ -39,15 +52,30 @@ export default function GameResult({
   timeTaken = "--",
   personalBest = false,
   previousBest = 0,
+  profileImage = null,
   onNavigate,
   onNextLevel,
   onPlayAgain,
   onDashboard,
+  route,
 }: GameResultProps) {
+  // Read the values sent from LevelGameScreen through navigation params.
+  const resultParams = route?.params ?? {};
+  const displayLevel = Number(resultParams.level ?? level);
+  const displayScore = Number(resultParams.score ?? score);
+  const displayCorrect = Number(resultParams.correct ?? correct);
+  const displayTotal = Number(resultParams.total ?? total);
+  const displayTimeTaken = resultParams.timeTaken ?? timeTaken;
+  const progressSaved = resultParams.progressSaved;
+  const progressError = resultParams.progressError;
+
   const accuracy =
-    total > 0 ? Math.round((correct / total) * 100) : 0;
-  const hasNextLevel = level < 3;
-  const nextLevel = level + 1;
+    displayTotal > 0
+      ? Math.round((displayCorrect / displayTotal) * 100)
+      : 0;
+  const hasNextLevel = displayLevel < 3;
+  const nextLevel = displayLevel + 1;
+  const canPlayNextLevel = hasNextLevel && progressSaved !== false;
 
   // Slow floating animation for the puzzle background
   const backgroundMove = React.useRef(new Animated.Value(0)).current;
@@ -229,7 +257,7 @@ export default function GameResult({
             activeOpacity={0.8}
           >
             <Image
-              source={require("../assets/images/avatar_abi.png")}
+              source={profileImage ? { uri: profileImage } : require("../assets/images/avatar_abi.png")}
               style={styles.headerAvatarImage}
               resizeMode="cover"
             />
@@ -249,25 +277,12 @@ export default function GameResult({
               style={[styles.avatar, { transform: [{ scale: avatarPulse }] }]}
             >
               <Image
-                source={require("../assets/images/avatar_abi.png")}
+                source={profileImage ? { uri: profileImage } : require("../assets/images/avatar_abi.png")}
                 style={styles.avatarImage}
                 resizeMode="cover"
               />
             </Animated.View>
 
-            <TouchableOpacity
-              style={styles.addButton}
-              onPress={() =>
-                handleNavigate(NavigationTab.PROFILE)
-              }
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name="add"
-                size={24}
-                color={COLORS.white}
-              />
-            </TouchableOpacity>
           </View>
 
           {/* THREE STARS */}
@@ -306,6 +321,18 @@ export default function GameResult({
             Outstanding arithmetic deduction.
           </Text>
 
+          {progressSaved === true && (
+            <Text style={styles.progressSavedMessage}>
+              Progress saved successfully ✓
+            </Text>
+          )}
+
+          {progressSaved === false && (
+            <Text style={styles.progressErrorMessage}>
+              Progress could not be saved. Please try again.
+            </Text>
+          )}
+
           {/* MAIN SCORE CARD */}
           <View style={styles.scoreCard}>
 
@@ -313,7 +340,7 @@ export default function GameResult({
             {personalBest && (
               <View style={styles.bestBanner}>
                 <Text style={styles.bestText}>
-                  NEW PERSONAL BEST! (+{score - previousBest} PTS HIGHER)
+                  NEW PERSONAL BEST! (+{displayScore - previousBest} PTS HIGHER)
                 </Text>
               </View>
             )}
@@ -324,7 +351,7 @@ export default function GameResult({
 
             <View style={styles.scoreRow}>
               <Text style={styles.scoreNumber}>
-                {score}
+                {displayScore}
               </Text>
               <Text style={styles.pointsText}>
                 pts
@@ -352,7 +379,7 @@ export default function GameResult({
                 </View>
 
                 <Text style={styles.statValue}>
-                  {correct} / {total}
+                  {displayCorrect} / {displayTotal}
                 </Text>
 
                 <Text style={styles.statFooter}>
@@ -388,7 +415,7 @@ export default function GameResult({
                 </View>
 
                 <Text style={styles.statValue}>
-                  {timeTaken}
+                  {displayTimeTaken}
                 </Text>
 
                 <Text style={styles.statFooterGold}>
@@ -412,7 +439,7 @@ export default function GameResult({
                 </Text>
 
                 <Text style={styles.statFooterGold}>
-                  {hasNextLevel ? "Unlocked! 🔓" : "Completed! 🏆"}
+                  {hasNextLevel ? (progressSaved === false ? "Not saved yet" : "Unlocked! 🔓") : "Completed! 🏆"}
                 </Text>
               </View>
 
@@ -463,7 +490,7 @@ export default function GameResult({
           </View>
 
           {/* ACTION BUTTONS */}
-          {hasNextLevel && (
+          {canPlayNextLevel && (
             <Animated.View
               style={{ transform: [{ scale: buttonPulse }] }}
             >
@@ -692,17 +719,7 @@ const styles = StyleSheet.create({
     borderRadius: 73,
   },
 
-  addButton: {
-    width: 37,
-    height: 37,
-    borderRadius: 19,
-    backgroundColor: "#2c2e27",
-    alignItems: "center",
-    justifyContent: "center",
-    position: "absolute",
-    right: "31%",
-    bottom: 0,
-  },
+
 
   starsContainer: {
     flexDirection: "row",
@@ -1030,5 +1047,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "900",
     color: "#62552D",
+  },
+
+  progressSavedMessage: {
+    color: "#247A3D",
+    fontSize: 14,
+    fontWeight: "800",
+    textAlign: "center",
+    marginTop: -12,
+    marginBottom: 14,
+  },
+
+  progressErrorMessage: {
+    color: "#B42318",
+    fontSize: 14,
+    fontWeight: "800",
+    textAlign: "center",
+    marginTop: -12,
+    marginBottom: 14,
+    paddingHorizontal: 12,
   },
 });

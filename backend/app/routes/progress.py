@@ -13,7 +13,7 @@ from app.schemas.user_level_progress import (
 from app.routes.dependencies import get_current_user
 
 
-# Create Router FIRST
+# Create Router
 router = APIRouter(
     prefix="/api/game/progress",
     tags=["Game Progress"]
@@ -26,9 +26,12 @@ def initialize_game_progress(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    levels = db.query(GameLevel).filter(
-        GameLevel.is_active == True
-    ).order_by(GameLevel.level_number).all()
+    levels = (
+        db.query(GameLevel)
+        .filter(GameLevel.is_active == True)
+        .order_by(GameLevel.level_number)
+        .all()
+    )
 
     if not levels:
         raise HTTPException(
@@ -79,7 +82,42 @@ def get_user_progress(
     return progress
 
 
-# 3. Update Level Progress
+# 3. Get Dashboard Progress with Level Details
+@router.get("/dashboard")
+def get_dashboard_progress(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    results = (
+        db.query(GameLevel, UserLevelProgress)
+        .join(
+            UserLevelProgress,
+            GameLevel.level_id == UserLevelProgress.level_id
+        )
+        .filter(
+            UserLevelProgress.user_id == current_user.user_id,
+            GameLevel.is_active == True
+        )
+        .order_by(GameLevel.level_number)
+        .all()
+    )
+
+    return [
+        {
+            "level_id": level.level_id,
+            "level_number": level.level_number,
+            "level_name": level.level_name,
+            "total_puzzles": level.total_puzzles,
+            "is_unlocked": progress.is_unlocked,
+            "is_completed": progress.is_completed,
+            "highest_score": progress.highest_score,
+            "updated_at": progress.updated_at
+        }
+        for level, progress in results
+    ]
+
+
+# 4. Update Level Progress
 @router.put(
     "/{level_id}",
     response_model=UserLevelProgressResponse
@@ -118,20 +156,29 @@ def update_level_progress(
             detail="This level is locked"
         )
 
+    # Update completion status
     progress.is_completed = (
         progress.is_completed or progress_data.is_completed
     )
 
+    # Keep the highest score
     progress.highest_score = max(
         progress.highest_score or 0,
         progress_data.highest_score
     )
 
+    # Unlock the next level after completion
     if progress.is_completed:
-        next_level = db.query(GameLevel).filter(
-            GameLevel.level_number > level.level_number,
-            GameLevel.is_active == True
-        ).order_by(GameLevel.level_number).first()
+
+        next_level = (
+            db.query(GameLevel)
+            .filter(
+                GameLevel.level_number > level.level_number,
+                GameLevel.is_active == True
+            )
+            .order_by(GameLevel.level_number)
+            .first()
+        )
 
         if next_level:
             next_progress = db.query(UserLevelProgress).filter(
@@ -147,7 +194,9 @@ def update_level_progress(
                     is_completed=False,
                     highest_score=0
                 )
+
                 db.add(next_progress)
+
             else:
                 next_progress.is_unlocked = True
 

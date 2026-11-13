@@ -7,8 +7,7 @@ from datetime import datetime
 class UserLevelProgressUpdate(BaseModel):
     is_completed: bool = False
     highest_score: int = Field(default=0, ge=0)
-
-
+    
 # User Level Progress Response Schema
 class UserLevelProgressResponse(BaseModel):
     progress_id: int

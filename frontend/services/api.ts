@@ -5,7 +5,7 @@ import * as SecureStore from "expo-secure-store";
 // BACKEND API URL
 // ==========================================
 
-export const API_BASE_URL = "http://10.41.232.198:8000";
+export const API_BASE_URL = "http://10.122.210.198:8000";
 
 // Secure storage token key
 const TOKEN_KEY = "auth_token";
@@ -48,9 +48,8 @@ export async function removeToken(): Promise<void> {
   await SecureStore.deleteItemAsync(TOKEN_KEY);
 }
 
-// ==========================================
-// COMMON API REQUEST FUNCTION
-// ==========================================
+
+// COMMON API REQUEST FUNCTION//
 
 export async function apiRequest<T>(
   endpoint: string,

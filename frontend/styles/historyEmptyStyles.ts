@@ -12,7 +12,7 @@ const historyEmptyStyles = StyleSheet.create({
     borderRadius: 20,
     backgroundColor: "#FFFDF1",
     borderWidth: 1.5,
-    borderColor: "#F3C51B",
+    borderColor: "#e9d795",
     alignItems: "center",
     justifyContent: "center",
     padding: 22,

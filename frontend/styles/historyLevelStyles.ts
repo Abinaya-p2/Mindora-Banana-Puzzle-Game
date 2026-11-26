@@ -8,7 +8,7 @@ const historyLevelStyles = StyleSheet.create({
 
   levelCard: {
     minHeight: 126,
-    backgroundColor: "#f5e68f",
+    backgroundColor: "#e9dc96",
     borderRadius: 21,
     borderWidth: 1.5,
     borderColor: "#3f3d35",

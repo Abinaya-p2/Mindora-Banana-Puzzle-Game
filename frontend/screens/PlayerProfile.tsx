@@ -11,7 +11,6 @@ import {
   Platform,
   Image,
   ImageBackground,
-  Switch,
   Alert,
   ImageSourcePropType,
   Modal,
@@ -61,45 +60,6 @@ const USER = {
   winRate: 88,
   avatar: require('../assets/images/avatar_abi.png') as ImageSourcePropType,
 };
-
-type Trophy = {
-  title: string;
-  desc: string;
-  image: ImageSourcePropType;
-  tint: string;
-  unlocked: boolean;
-};
-
-const TROPHIES: Trophy[] = [
-  {
-    title: 'Banana Apprentice',
-    desc: 'Completed Level 1 initiation puzzle',
-    image: require('../assets/images/trophy.png'),
-    tint: COLORS.yellow,
-    unlocked: true,
-  },
-  {
-    title: 'Quick Calculator',
-    desc: 'Answer correctly before the timer runs low', // TODO: replace with the real description
-    image: require('../assets/images/check_badge.png'),
-    tint: '#CFE8FF',
-    unlocked: true,
-  },
-  {
-    title: 'Bullseye 100%',
-    desc: 'Submitted flawless score with zero errors',
-    image: require('../assets/images/bullseye.png'),
-    tint: '#FFE3B0',
-    unlocked: true,
-  },
-  {
-    title: 'Math Grandmaster',
-    desc: 'Solve Level 3 Advanced logic challenges',
-    image: require('../assets/images/math_brain.png'),
-    tint: '#E1DFDC',
-    unlocked: false,
-  },
-];
 
 const NAV = [
   { tab: NavigationTab.HOME, label: 'Home', image: require('../assets/images/nav_home.png') },
@@ -189,10 +149,6 @@ const MetricCard = ({
 );
 
 export default function ProfileScreen({ navigation }: Props) {
-  const [soundOn, setSoundOn] = useState(true);
-  const [musicOn, setMusicOn] = useState(true);
-  const [vibrationOn, setVibrationOn] = useState(true);
-  const [contrastOn, setContrastOn] = useState(false);
   const [user, setUser] = useState(USER);
   const [editVisible, setEditVisible] = useState(false);
   const [editName, setEditName] = useState(USER.name);
@@ -249,8 +205,6 @@ export default function ProfileScreen({ navigation }: Props) {
       };
     }, [])
   );
-
-  const masteredCount = TROPHIES.filter((t) => t.unlocked).length;
 
   // Open the phone gallery and update both profile and header avatars.
   const changeAvatar = async () => {
@@ -311,7 +265,7 @@ export default function ProfileScreen({ navigation }: Props) {
         navigation?.navigate?.('Leaderboard');
         break;
       case NavigationTab.HISTORY:
-        navigation?.navigate?.('GameResult');
+        navigation?.navigate?.('History');
         break;
       case NavigationTab.PROFILE:
         navigation?.navigate?.('Profile');
@@ -470,103 +424,6 @@ export default function ProfileScreen({ navigation }: Props) {
             <Text style={styles.metricValue}>{USER.winRate}%</Text>
             <Text style={styles.accuracy}>Accuracy</Text>
           </MetricCard>
-        </View>
-
-        {/* Trophy vault */}
-        <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>Trophy Vault</Text>
-          <Text style={styles.mastered}>
-            {masteredCount} of {TROPHIES.length} Mastered
-          </Text>
-        </View>
-
-        <View style={{ gap: 16 }}>
-          {TROPHIES.map((t) => (
-            <View key={t.title} style={styles.trophyCard}>
-              <View style={[styles.trophyIcon, { backgroundColor: t.tint }]}>
-                <AnimatedIcon
-                  source={t.image}
-                  style={[styles.trophyCartoonIcon, !t.unlocked && styles.lockedTrophyIcon]}
-                  duration={1600}
-                />
-              </View>
-              <View style={{ flex: 1, marginLeft: 16 }}>
-                <Text style={[styles.trophyTitle, !t.unlocked && { color: COLORS.muted }]}>
-                  {t.title}
-                </Text>
-                <Text style={styles.trophyDesc}>{t.desc}</Text>
-              </View>
-            </View>
-          ))}
-        </View>
-
-        {/* Settings */}
-        <View style={styles.settingsCard}>
-          <Text style={styles.settingsTitle}>Game Settings</Text>
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingIcon}>
-              <AnimatedIcon source={require('../assets/images/sound_effects.png')} style={styles.settingCartoonIcon} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingName}>Sound Effects</Text>
-              <Text style={styles.settingDesc}>Game clicks and puzzle sounds</Text>
-            </View>
-            <Switch
-              value={soundOn}
-              onValueChange={setSoundOn}
-              trackColor={{ false: '#E4D9A0', true: COLORS.yellow }}
-              thumbColor={COLORS.white}
-            />
-          </View>
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingIcon}>
-              <AnimatedIcon source={require('../assets/images/background_music.png')} style={styles.settingCartoonIcon} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingName}>Background Music</Text>
-              <Text style={styles.settingDesc}>Music while playing the game</Text>
-            </View>
-            <Switch
-              value={musicOn}
-              onValueChange={setMusicOn}
-              trackColor={{ false: '#E4D9A0', true: COLORS.yellow }}
-              thumbColor={COLORS.white}
-            />
-          </View>
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingIcon}>
-              <AnimatedIcon source={require('../assets/images/vibration.png')} style={styles.settingCartoonIcon} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingName}>Vibration</Text>
-              <Text style={styles.settingDesc}>Feedback for answers and button taps</Text>
-            </View>
-            <Switch
-              value={vibrationOn}
-              onValueChange={setVibrationOn}
-              trackColor={{ false: '#E4D9A0', true: COLORS.yellow }}
-              thumbColor={COLORS.white}
-            />
-          </View>
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingIcon}>
-              <AnimatedIcon source={require('../assets/images/high_contrast.png')} style={styles.settingCartoonIcon} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingName}>High Contrast Numbers</Text>
-              <Text style={styles.settingDesc}>Make puzzle numbers easier to see</Text>
-            </View>
-            <Switch
-              value={contrastOn}
-              onValueChange={setContrastOn}
-              trackColor={{ false: '#E4D9A0', true: COLORS.yellow }}
-              thumbColor={COLORS.white}
-            />
-          </View>
         </View>
 
         {/* Log out */}
@@ -872,7 +729,6 @@ const styles = StyleSheet.create({
   metricCartoonIcon: { width: 40, height: 40 },
   inlineCartoonIcon: { width: 28, height: 28 },
   trophyCartoonIcon: { width: 58, height: 58 },
-  lockedTrophyIcon: { opacity: 0.55 },
   settingCartoonIcon: { width: 42, height: 42 },
   logoutCartoonIcon: { width: 34, height: 34 },
   metricValue: { marginTop: 2, fontSize: 27, fontWeight: '800', color: COLORS.ink },
@@ -880,50 +736,6 @@ const styles = StyleSheet.create({
   progText: { marginTop: 8, fontSize: 20, fontWeight: '700', color: COLORS.ink },
   progStatus: { marginTop: 4, fontSize: 15, fontWeight: '700', color: COLORS.teal },
   accuracy: { fontSize: 15,fontWeight: '700', color: COLORS.teal },
-
-  /* trophies */
-  trophyCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.cardBg,
-    borderWidth: 1.5,
-    borderColor: COLORS.cardBorder,
-    borderRadius: 14,
-    paddingVertical: 20,
-    paddingHorizontal: 28,
-  },
-  trophyIcon: {
-    width: 66,
-    height: 66,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  trophyTitle: { fontSize: 20, fontWeight: '700', color: COLORS.ink },
-  trophyDesc: { marginTop: 2, fontSize: 16, lineHeight: 22, color: COLORS.brown },
-
-  /* settings */
-  settingsCard: {
-    marginTop: 28,
-    backgroundColor: COLORS.cardBg,
-    borderWidth: 1.5,
-    borderColor: COLORS.cardBorder,
-    borderRadius: 14,
-    padding: 12,
-  },
-  settingsTitle: { fontSize: 20, fontWeight: '700', color: COLORS.ink },
-  settingRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
-  settingIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: COLORS.yellow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  settingText: { flex: 1, marginLeft: 16 },
-  settingName: { fontSize: 18, fontWeight: '700', color: COLORS.ink },
-  settingDesc: { fontSize: 16, color: COLORS.brown },
 
   /* logout */
   logoutBtn: {

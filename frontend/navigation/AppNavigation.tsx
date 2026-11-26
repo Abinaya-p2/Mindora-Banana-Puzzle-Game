@@ -2,45 +2,54 @@
 import React, { useEffect, useState } from "react";
 import { Alert } from "react-native";
 
-import * as SecureStore from "expo-secure-store";
+import {
+  NavigationContainer,
+} from "@react-navigation/native";
 
-import { NavigationContainer } from "@react-navigation/native";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import {
+  createNativeStackNavigator,
+} from "@react-navigation/native-stack";
 
 import {
   AppScreen,
   NavigationTab,
 } from "./navigation";
 
-import { apiRequest } from "../services/api";
+import {
+  apiRequest,
+  getCurrentUser,
+  getProfileImageUrl,
+  saveToken,
+  removeToken,
+  getToken,
+  LoggedInUser,
+} from "../services/api";
 
+// Screens
 import SplashScreen from "../screens/SplashScreen";
 import LoginScreen from "../screens/LoginScreen";
 import ForgotPasswordScreen from "../screens/ForgotPasswordScreen";
 import EmailOtpVerificationScreen from "../screens/EmailOtpVerificationScreen";
 import ResetPasswordScreen from "../screens/ResetPasswordScreen";
 import RegisterScreen from "../screens/RegisterScreen";
+
 import GameDashboard from "../screens/GameDashboard";
+import HistoryScreen from "../screens/HistoryScreen";
+
 import Level1Screen from "../screens/Level1Screen";
 import Level2Screen from "../screens/Level2Screen";
 import Level3Screen from "../screens/Level3Screen";
+
 import GameResult from "../screens/GameResult";
 import LeaderboardScreen from "../screens/Leaderboard";
 import PlayerProfile from "../screens/PlayerProfile";
 
 const Stack = createNativeStackNavigator();
 
-const TOKEN_KEY = "auth_token";
-const API_BASE_URL = "http://10.224.233.198:8000";
-
-type LoggedInUser = {
-  user_id?: number | string;
-  username: string;
-  email?: string;
-  profile_image?: string | null;
-};
-
+// ==========================================
 // COMMON TAB NAVIGATION
+// ==========================================
+
 function navigateToTab(navigation: any, tab: NavigationTab) {
   switch (tab) {
     case NavigationTab.HOME:
@@ -52,7 +61,7 @@ function navigateToTab(navigation: any, tab: NavigationTab) {
       break;
 
     case NavigationTab.HISTORY:
-      navigation.navigate(AppScreen.GAME_RESULT);
+      navigation.navigate("History");
       break;
 
     case NavigationTab.PROFILE:
@@ -64,7 +73,10 @@ function navigateToTab(navigation: any, tab: NavigationTab) {
   }
 }
 
-// SPLASH
+// ==========================================
+// SPLASH SCREEN
+// ==========================================
+
 function SplashNavigationScreen({ navigation }: any) {
   return (
     <SplashScreen
@@ -78,8 +90,12 @@ function SplashNavigationScreen({ navigation }: any) {
   );
 }
 
-// LOGIN
+// ==========================================
+// LOGIN SCREEN
+// ==========================================
+
 function LoginNavigationScreen({ navigation }: any) {
+
   const handleLogin = async (
     email: string,
     password: string,
@@ -94,7 +110,6 @@ function LoginNavigationScreen({ navigation }: any) {
         return;
       }
 
-      // LOGIN API
       const response = await apiRequest<{
         access_token: string;
         token_type: string;
@@ -103,25 +118,24 @@ function LoginNavigationScreen({ navigation }: any) {
         "POST",
         {
           email: email.trim(),
-          password: password,
+          password,
         }
       );
 
-      // CHECK TOKEN
       if (!response?.access_token) {
-        throw new Error("Authentication token was not received.");
+        throw new Error(
+          "Authentication token was not received."
+        );
       }
 
-      // SAVE JWT TOKEN SECURELY
-      await SecureStore.setItemAsync(
-        TOKEN_KEY,
-        response.access_token
-      );
+      // Save JWT token
+      await saveToken(response.access_token);
 
-      // NAVIGATE TO DASHBOARD
+      // Navigate to Dashboard
       navigation.replace(AppScreen.DASHBOARD);
 
     } catch (error: unknown) {
+
       const message =
         error instanceof Error
           ? error.message
@@ -147,7 +161,10 @@ function LoginNavigationScreen({ navigation }: any) {
   );
 }
 
+// ==========================================
 // FORGOT PASSWORD
+// ==========================================
+
 function ForgotPasswordNavigationScreen({ navigation }: any) {
   return (
     <ForgotPasswordScreen
@@ -155,18 +172,23 @@ function ForgotPasswordNavigationScreen({ navigation }: any) {
         navigation.navigate(AppScreen.LOGIN)
       }
       onSubmit={(email) => {
+
         console.log("Password reset requested for:", email);
 
         navigation.navigate("EmailOtpVerification", {
-          email: email,
+          email,
         });
       }}
     />
   );
 }
 
+// ==========================================
 // EMAIL OTP VERIFICATION
+// ==========================================
+
 function EmailOtpNavigationScreen({ navigation, route }: any) {
+
   const email = route.params?.email || "";
 
   return (
@@ -182,26 +204,32 @@ function EmailOtpNavigationScreen({ navigation, route }: any) {
         );
       }}
       onVerify={(otp) => {
+
         console.log("Entered OTP:", otp);
 
         // Backend OTP verification will be connected here.
         navigation.navigate("ResetPassword", {
-          email: email,
+          email,
         });
       }}
     />
   );
 }
 
+// ==========================================
 // RESET PASSWORD
+// ==========================================
+
 function ResetPasswordNavigationScreen({ navigation, route }: any) {
+
   const email = route.params?.email || "";
 
   const handleReset = (newPassword: string) => {
+
     console.log("Password reset requested for:", email);
     console.log("New password received.");
 
-    // Backend password reset API will be connected here.
+    // Connect backend reset password API here.
     Alert.alert(
       "Password Reset",
       "Connect the backend reset API to complete this operation.",
@@ -211,7 +239,9 @@ function ResetPasswordNavigationScreen({ navigation, route }: any) {
           onPress: () => {
             navigation.reset({
               index: 0,
-              routes: [{ name: AppScreen.LOGIN }],
+              routes: [
+                { name: AppScreen.LOGIN },
+              ],
             });
           },
         },
@@ -229,46 +259,82 @@ function ResetPasswordNavigationScreen({ navigation, route }: any) {
   );
 }
 
+// ==========================================
 // DASHBOARD
+// ==========================================
+
 function DashboardNavigationScreen({ navigation }: any) {
+
   const [user, setUser] = useState<LoggedInUser | null>(null);
 
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
+
     let isMounted = true;
 
     const loadCurrentUser = async () => {
+
       try {
-        const token = await SecureStore.getItemAsync(TOKEN_KEY);
+
+        const token = await getToken();
 
         if (!token) {
+
           navigation.reset({
             index: 0,
-            routes: [{ name: AppScreen.LOGIN }],
+            routes: [
+              { name: AppScreen.LOGIN },
+            ],
           });
+
           return;
         }
 
-        const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
-          method: "GET",
-          headers: {
-            Accept: "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        // Get current logged-in user
+        const data = await getCurrentUser();
 
-        const data = await response.json().catch(() => ({}));
+        if (isMounted) {
+          setUser(data);
+        }
 
-        if (!response.ok) {
-          throw new Error(data.detail || "Unable to load user profile.");
+      } catch (error: unknown) {
+
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Unable to load user profile.";
+
+        console.log("Dashboard profile error:", message);
+
+        if (
+          message.toLowerCase().includes("token") ||
+          message.toLowerCase().includes("not authenticated")
+        ) {
+
+          await removeToken();
+
+          if (isMounted) {
+            navigation.reset({
+              index: 0,
+              routes: [
+                { name: AppScreen.LOGIN },
+              ],
+            });
+          }
+
+          return;
         }
 
         if (isMounted) {
-          setUser(data as LoggedInUser);
+          Alert.alert("Profile", message);
         }
-      } catch (error: unknown) {
-        const message =
-          error instanceof Error ? error.message : "Unable to load user profile.";
-        Alert.alert("Profile", message);
+
+      } finally {
+
+        if (isMounted) {
+          setLoading(false);
+        }
       }
     };
 
@@ -277,14 +343,19 @@ function DashboardNavigationScreen({ navigation }: any) {
     return () => {
       isMounted = false;
     };
+
   }, [navigation]);
 
+  // Bottom Navigation
   const handleNavigate = (tab: NavigationTab) => {
     navigateToTab(navigation, tab);
   };
 
+  // Play Level
   const handlePlayLevel = (level: number) => {
+
     switch (level) {
+
       case 1:
         navigation.navigate(AppScreen.LEVEL1);
         break;
@@ -302,8 +373,9 @@ function DashboardNavigationScreen({ navigation }: any) {
     }
   };
 
-  // LOGOUT
+  // Logout
   const handleLogout = () => {
+
     Alert.alert(
       "Logout",
       "Are you sure you want to logout?",
@@ -315,16 +387,24 @@ function DashboardNavigationScreen({ navigation }: any) {
         {
           text: "Logout",
           style: "destructive",
+
           onPress: async () => {
+
             try {
-              await SecureStore.deleteItemAsync(TOKEN_KEY);
+
+              await removeToken();
+
               setUser(null);
 
               navigation.reset({
                 index: 0,
-                routes: [{ name: AppScreen.LOGIN }],
+                routes: [
+                  { name: AppScreen.LOGIN },
+                ],
               });
+
             } catch {
+
               Alert.alert(
                 "Logout Failed",
                 "Unable to clear the login session."
@@ -336,11 +416,14 @@ function DashboardNavigationScreen({ navigation }: any) {
     );
   };
 
-  const profileImage = user?.profile_image
-    ? user.profile_image.startsWith("http")
-      ? user.profile_image
-      : `${API_BASE_URL}${user.profile_image.startsWith("/") ? "" : "/"}${user.profile_image}`
-    : null;
+  // Profile Image
+  const profileImage = getProfileImageUrl(
+    user?.profile_image
+  );
+
+  if (loading) {
+    return null;
+  }
 
   return (
     <GameDashboard
@@ -349,78 +432,116 @@ function DashboardNavigationScreen({ navigation }: any) {
       onNavigate={handleNavigate}
       onPlayLevel={handlePlayLevel}
       onBack={() => {
+
         if (navigation.canGoBack()) {
           navigation.goBack();
         } else {
           navigation.navigate(AppScreen.LOGIN);
         }
+
       }}
       onLogout={handleLogout}
     />
   );
 }
 
+// ==========================================
+// HISTORY SCREEN
+// ==========================================
+
+function HistoryNavigationScreen({ navigation }: any) {
+
+  return (
+    <HistoryScreen
+      navigation={navigation}
+      onBack={() => {
+
+        if (navigation.canGoBack()) {
+          navigation.goBack();
+        } else {
+          navigation.navigate(AppScreen.DASHBOARD);
+        }
+
+      }}
+    />
+  );
+}
+
+// ==========================================
 // GAME RESULT
+// ==========================================
+
 function GameResultNavigationScreen({ navigation, route }: any) {
+
   const params = route.params || {};
-  const [profileImage, setProfileImage] = useState<string | null>(null);
+
+  const [profileImage, setProfileImage] =
+    useState<string | null>(null);
 
   useEffect(() => {
+
     let isMounted = true;
 
     const loadProfileImage = async () => {
+
       try {
-        const token = await SecureStore.getItemAsync(TOKEN_KEY);
+
+        const token = await getToken();
+
         if (!token) return;
 
-        const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
-          method: "GET",
-          headers: {
-            Accept: "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        const data = await getCurrentUser();
 
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(data.detail || "Unable to load profile image.");
+        const imageUrl = getProfileImageUrl(
+          data.profile_image
+        );
+
+        if (isMounted) {
+          setProfileImage(imageUrl);
         }
 
-        const image = data.profile_image
-          ? data.profile_image.startsWith("http")
-            ? data.profile_image
-            : `${API_BASE_URL}${data.profile_image.startsWith("/") ? "" : "/"}${data.profile_image}`
-          : null;
-
-        if (isMounted) setProfileImage(image);
       } catch (error) {
-        console.log("Game result profile image:", error);
+
+        console.log(
+          "Game result profile image:",
+          error
+        );
       }
     };
 
     loadProfileImage();
+
     return () => {
       isMounted = false;
     };
+
   }, []);
 
   const state = navigation.getState();
-  const previousRoute = state.routes[state.index - 1];
+
+  const previousRoute =
+    state.routes[state.index - 1];
 
   let currentLevel = params.level;
 
   if (!currentLevel) {
+
     if (previousRoute?.name === AppScreen.LEVEL2) {
       currentLevel = 2;
+
     } else if (previousRoute?.name === AppScreen.LEVEL3) {
       currentLevel = 3;
+
     } else {
       currentLevel = 1;
     }
   }
 
+  // Get Level Screen
   const getLevelScreen = (level: number) => {
+
     switch (level) {
+
       case 1:
         return AppScreen.LEVEL1;
 
@@ -435,21 +556,29 @@ function GameResultNavigationScreen({ navigation, route }: any) {
     }
   };
 
-  // BACK TO DASHBOARD
+  // Back to Dashboard
   const handleDashboard = () => {
     navigation.navigate(AppScreen.DASHBOARD);
   };
 
-  // PLAY SAME LEVEL AGAIN
+  // Play Same Level Again
   const handlePlayAgain = () => {
-    navigation.replace(getLevelScreen(currentLevel));
+    navigation.replace(
+      getLevelScreen(currentLevel)
+    );
   };
 
-  // PLAY NEXT LEVEL
+  // Play Next Level
   const handleNextLevel = () => {
+
     if (currentLevel < 3) {
-      navigation.replace(getLevelScreen(currentLevel + 1));
+
+      navigation.replace(
+        getLevelScreen(currentLevel + 1)
+      );
+
     } else {
+
       Alert.alert(
         "Congratulations!",
         "You have completed all available levels!",
@@ -463,7 +592,7 @@ function GameResultNavigationScreen({ navigation, route }: any) {
     }
   };
 
-  // BOTTOM NAVIGATION
+  // Bottom Navigation
   const handleNavigate = (tab: NavigationTab) => {
     navigateToTab(navigation, tab);
   };
@@ -485,16 +614,23 @@ function GameResultNavigationScreen({ navigation, route }: any) {
   );
 }
 
+// ==========================================
 // STACK NAVIGATION
+// ==========================================
+
 export default function AppNavigation() {
+
   return (
+
     <NavigationContainer>
+
       <Stack.Navigator
         initialRouteName={AppScreen.SPLASH}
         screenOptions={{
           headerShown: false,
         }}
       >
+
         <Stack.Screen
           name={AppScreen.SPLASH}
           component={SplashNavigationScreen}
@@ -530,6 +666,12 @@ export default function AppNavigation() {
           component={DashboardNavigationScreen}
         />
 
+        {/* HISTORY SCREEN */}
+        <Stack.Screen
+          name="History"
+          component={HistoryNavigationScreen}
+        />
+
         <Stack.Screen
           name={AppScreen.LEVEL1}
           component={Level1Screen}
@@ -545,6 +687,7 @@ export default function AppNavigation() {
           component={Level3Screen}
         />
 
+        {/* GAME RESULT SCREEN */}
         <Stack.Screen
           name={AppScreen.GAME_RESULT}
           component={GameResultNavigationScreen}
@@ -559,7 +702,9 @@ export default function AppNavigation() {
           name={AppScreen.PROFILE}
           component={PlayerProfile}
         />
+
       </Stack.Navigator>
+
     </NavigationContainer>
   );
 }

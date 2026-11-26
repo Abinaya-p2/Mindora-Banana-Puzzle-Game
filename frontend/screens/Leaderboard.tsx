@@ -92,7 +92,7 @@ const NAV = [
   },
   {
     tab: NavigationTab.HISTORY,
-    route: AppScreen.GAME_RESULT,
+    route: 'History',
     label: 'History',
     image: require('../assets/images/nav_history.png'),
   },

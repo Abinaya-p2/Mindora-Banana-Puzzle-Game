@@ -4,7 +4,7 @@ import { StyleSheet } from "react-native";
 const historySummaryStyles = StyleSheet.create({
   summaryCard: {
     minHeight: 142,
-    backgroundColor: "#f5e68f",
+    backgroundColor: "#f8e57a",
     borderRadius: 22,
     borderWidth: 1.5,
     borderColor: "#3f3d35",

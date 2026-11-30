@@ -1,4 +1,6 @@
+
 import React, { useState } from "react";
+
 import {
   Alert,
   Image,
@@ -11,15 +13,17 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+
 import { COLORS } from "../styles/commonStyles";
 import CustomInput from "../components/CustomInput";
 import CustomButton from "../components/CustomButton";
 
 type ResetPasswordScreenProps = {
   onBack?: () => void;
-  onReset?: (newPassword: string) => void;
+  onReset?: (newPassword: string) => Promise<void>;
 };
 
 const ResetPasswordScreen = ({
@@ -32,7 +36,11 @@ const ResetPasswordScreen = ({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  const handleResetPassword = () => {
+  const [loading, setLoading] = useState(false);
+
+  const handleResetPassword = async () => {
+    if (loading) return;
+
     if (!password.trim() || !confirmPassword.trim()) {
       Alert.alert(
         "Password Required",
@@ -60,12 +68,22 @@ const ResetPasswordScreen = ({
     if (!onReset) {
       Alert.alert(
         "Reset Not Connected",
-        "Connect the password-reset service to continue."
+        "Password reset service is not connected."
       );
       return;
     }
 
-    onReset(password);
+    try {
+      setLoading(true);
+      await onReset(password);
+    } catch (error: any) {
+      Alert.alert(
+        "Password Reset Failed",
+        error?.message || "Unable to reset password. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -84,7 +102,7 @@ const ResetPasswordScreen = ({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            {/* Back Button */}
+            {/* BACK BUTTON */}
             <TouchableOpacity
               style={styles.backButton}
               onPress={onBack}
@@ -99,7 +117,7 @@ const ResetPasswordScreen = ({
             </TouchableOpacity>
 
             <View style={styles.content}>
-              {/* Lock Illustration */}
+              {/* LOCK ILLUSTRATION */}
               <View style={styles.lockCircle}>
                 <Image
                   source={require("../assets/images/icon_reset_lock.png")}
@@ -108,14 +126,16 @@ const ResetPasswordScreen = ({
                 />
               </View>
 
-              {/* Heading */}
-              <Text style={styles.title}>Reset Password</Text>
+              {/* HEADING */}
+              <Text style={styles.title}>
+                Reset Password
+              </Text>
 
               <Text style={styles.description}>
                 Create a new password for your account.
               </Text>
 
-              {/* New Password */}
+              {/* NEW PASSWORD */}
               <CustomInput
                 label="New Password"
                 value={password}
@@ -156,7 +176,7 @@ const ResetPasswordScreen = ({
                 iconStyle={styles.inputLockIcon}
               />
 
-              {/* Confirm New Password */}
+              {/* CONFIRM PASSWORD */}
               <CustomInput
                 label="Confirm New Password"
                 value={confirmPassword}
@@ -197,14 +217,18 @@ const ResetPasswordScreen = ({
                 iconStyle={styles.inputLockIcon}
               />
 
-              {/* Password Hint */}
+              {/* PASSWORD HINT */}
               <Text style={styles.helperText}>
                 Use at least 8 characters for a stronger password.
               </Text>
 
-              {/* Reset Button */}
+              {/* RESET BUTTON */}
               <CustomButton
-                title="Reset Password"
+                title={
+                  loading
+                    ? "Resetting Password..."
+                    : "Reset Password"
+                }
                 onPress={handleResetPassword}
                 rightElement={
                   <Ionicons
@@ -218,11 +242,12 @@ const ResetPasswordScreen = ({
                 textStyle={styles.resetButtonText}
               />
 
-              {/* Back to Login */}
+              {/* BACK TO LOGIN */}
               <TouchableOpacity
                 style={styles.loginLink}
                 onPress={onBack}
                 activeOpacity={0.7}
+                disabled={loading}
               >
                 <Text style={styles.loginLinkText}>
                   Back to Login

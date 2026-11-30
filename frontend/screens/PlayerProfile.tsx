@@ -1,14 +1,17 @@
-import React, { useState } from 'react';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
+  Animated,
+  Easing,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
   StatusBar,
   Platform,
   Image,
-  Switch,
+  ImageBackground,
   Alert,
   ImageSourcePropType,
   Modal,
@@ -17,12 +20,21 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import {
+  getProfileImageUrl,
+  getGameProgressDashboard,
+  getGameStatistics,
+  type GameProgress,
+  type GameStatistics,
+} from '../services/api';
 import { NavigationTab } from '../navigation/navigation';
+import { useAuth } from '../context/AuthContext';
 
 type Props = {
-  navigation?: any; // swap for your typed React Navigation prop
+  navigation?: any;
 };
 
 const COLORS = {
@@ -42,59 +54,11 @@ const COLORS = {
   white: '#FFFFFF',
 };
 
-// TODO: replace with data from your API / auth state
 const USER = {
-  name: 'Abi',
-  email: 'Abina@gmail.com',
-  level: 4,
-  title: 'Solver',
-  rank: 14,
-  totalScore: 420,
-  personalBest: 180,
-  progression: 'Lvl 1 & 2',
-  progressionStatus: 'Unlocked',
-  winRate: 88,
+  name: 'Player',
+  email: '',
   avatar: require('../assets/images/avatar_abi.png') as ImageSourcePropType,
 };
-
-type Trophy = {
-  title: string;
-  desc: string;
-  image: ImageSourcePropType;
-  tint: string;
-  unlocked: boolean;
-};
-
-const TROPHIES: Trophy[] = [
-  {
-    title: 'Banana Apprentice',
-    desc: 'Completed Level 1 initiation puzzle',
-    image: require('../assets/images/trophy.png'),
-    tint: COLORS.yellow,
-    unlocked: true,
-  },
-  {
-    title: 'Quick Calculator',
-    desc: 'Answer correctly before the timer runs low', // TODO: replace with the real description
-    image: require('../assets/images/check_badge.png'),
-    tint: '#CFE8FF',
-    unlocked: true,
-  },
-  {
-    title: 'Bullseye 100%',
-    desc: 'Submitted flawless score with zero errors',
-    image: require('../assets/images/bullseye.png'),
-    tint: '#FFE3B0',
-    unlocked: true,
-  },
-  {
-    title: 'Math Grandmaster',
-    desc: 'Solve Level 3 Advanced logic challenges',
-    image: require('../assets/images/math_brain.png'),
-    tint: '#E1DFDC',
-    unlocked: false,
-  },
-];
 
 const NAV = [
   { tab: NavigationTab.HOME, label: 'Home', image: require('../assets/images/nav_home.png') },
@@ -103,6 +67,68 @@ const NAV = [
   { tab: NavigationTab.PROFILE, label: 'Profile', image: require('../assets/images/nav_profile.png') },
 ] as const;
 
+// Animated decorative icons
+const AnimatedIcon = ({
+  source,
+  style,
+  duration = 1800,
+}: {
+  source: ImageSourcePropType;
+  style: any;
+  duration?: number;
+}) => {
+  const floatValue = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(floatValue, {
+          toValue: 1,
+          duration,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(floatValue, {
+          toValue: 0,
+          duration,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    animation.start();
+    return () => animation.stop();
+  }, [duration, floatValue]);
+
+  return (
+    <Animated.Image
+      source={source}
+      style={[
+        style,
+        {
+          transform: [
+            {
+              translateY: floatValue.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0, -5],
+              }),
+            },
+            {
+              rotate: floatValue.interpolate({
+                inputRange: [0, 1],
+                outputRange: ['-3deg', '3deg'],
+              }),
+            },
+          ],
+        },
+      ]}
+      resizeMode="contain"
+    />
+  );
+};
+
+// Metric card component
 const MetricCard = ({
   label,
   icon,
@@ -117,29 +143,164 @@ const MetricCard = ({
   <View style={styles.metricCard}>
     <View style={styles.metricTop}>
       <Text style={styles.metricLabel}>{label}</Text>
-      <View style={[styles.metricIcon, { backgroundColor: iconBg }]}>{icon}</View>
+      <View style={[styles.metricIcon, { backgroundColor: iconBg }]}>
+        {icon}
+      </View>
     </View>
     {children}
   </View>
 );
 
 export default function ProfileScreen({ navigation }: Props) {
-  const [soundOn, setSoundOn] = useState(true);
-  const [musicOn, setMusicOn] = useState(true);
-  const [vibrationOn, setVibrationOn] = useState(true);
-  const [contrastOn, setContrastOn] = useState(false);
+  const { user: authUser, updateProfile, logout } = useAuth();
+
   const [user, setUser] = useState(USER);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
   const [editName, setEditName] = useState(USER.name);
   const [editEmail, setEditEmail] = useState(USER.email);
+
+  const [progress, setProgress] = useState<GameProgress[]>([]);
+  const [progressLoading, setProgressLoading] = useState(true);
+  const [currentLevel, setCurrentLevel] = useState(1);
+  const [playerTitle, setPlayerTitle] = useState('Beginner');
+
+  // Game statistics state
+  const [gameStats, setGameStats] = useState<GameStatistics>({
+    total_score: 0,
+    personal_best: 0,
+    games_played: 0,
+    games_won: 0,
+    win_rate: 0,
+  });
+
+  const [statsLoading, setStatsLoading] = useState(true);
+
   const insets = useSafeAreaInsets();
 
-  const masteredCount = TROPHIES.filter((t) => t.unlocked).length;
+  // Keep this screen synchronized with the global authenticated user.
+  useEffect(() => {
+    if (!authUser) return;
 
-  // Open the phone gallery and update both profile and header avatars.
+    const remoteAvatar = getProfileImageUrl(authUser.profile_image);
+
+    setUser((previous) => ({
+      ...previous,
+      name: authUser.username || 'Player',
+      email: authUser.email || '',
+      ...(remoteAvatar ? { avatar: { uri: remoteAvatar } } : {}),
+    }));
+
+    setEditName(authUser.username || '');
+    setEditEmail(authUser.email || '');
+  }, [authUser]);
+
+  // Calculate progression from backend progress data
+  const completedLevels = progress.filter(
+    (item) => item.is_completed
+  ).length;
+
+  const unlockedLevels = progress.filter(
+    (item) => item.is_unlocked
+  ).length;
+
+  const totalLevels = progress.length;
+
+  const progressionText = `${completedLevels} / ${totalLevels} Levels`;
+  const progressionStatus = `${unlockedLevels} Unlocked`;
+
+  const avatarScale = useRef(new Animated.Value(0.75)).current;
+
+  useEffect(() => {
+    Animated.spring(avatarScale, {
+      toValue: 1,
+      friction: 5,
+      tension: 65,
+      useNativeDriver: true,
+    }).start();
+  }, [avatarScale]);
+
+  // Load profile and game statistics whenever Profile screen is focused
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+
+
+      // Load level progress
+      const loadProgress = async () => {
+        try {
+          const data = await getGameProgressDashboard();
+
+          if (isActive) {
+            setProgress(Array.isArray(data.progress) ? data.progress : []);
+            setCurrentLevel(Number(data.current_level) || 1);
+            setPlayerTitle(data.player_title || 'Beginner');
+          }
+        } catch (error) {
+          console.log('Unable to load game progress:', error);
+
+          if (isActive) {
+            setProgress([]);
+            setCurrentLevel(1);
+            setPlayerTitle('Beginner');
+          }
+        } finally {
+          if (isActive) {
+            setProgressLoading(false);
+          }
+        }
+      };
+
+      // Load game statistics
+      const loadGameStatistics = async () => {
+        try {
+          const data = await getGameStatistics();
+
+          if (isActive) {
+            setGameStats({
+              total_score: Number(data.total_score) || 0,
+              personal_best: Number(data.personal_best) || 0,
+              games_played: Number(data.games_played) || 0,
+              games_won: Number(data.games_won) || 0,
+              win_rate: Number(data.win_rate) || 0,
+            });
+          }
+        } catch (error) {
+          console.log('Unable to load game statistics:', error);
+
+          if (isActive) {
+            setGameStats({
+              total_score: 0,
+              personal_best: 0,
+              games_played: 0,
+              games_won: 0,
+              win_rate: 0,
+            });
+          }
+        } finally {
+          if (isActive) {
+            setStatsLoading(false);
+          }
+        }
+      };
+
+      setProgressLoading(true);
+      setStatsLoading(true);
+
+      loadProgress();
+      loadGameStatistics();
+
+      return () => {
+        isActive = false;
+      };
+    }, [])
+  );
+
+  // Change profile avatar
   const changeAvatar = async () => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permission.granted) {
         Alert.alert(
@@ -163,76 +324,140 @@ export default function ProfileScreen({ navigation }: Props) {
         }));
       }
     } catch (error) {
-      Alert.alert('Unable to open gallery', 'Please try again.');
+      Alert.alert(
+        'Unable to open gallery',
+        'Please try again.'
+      );
     }
   };
 
+  // Open edit profile modal
   const openEditProfile = () => {
     setEditName(user.name);
     setEditEmail(user.email);
     setEditVisible(true);
   };
 
-  const saveProfile = () => {
+  // Save profile details to the backend and update global AuthContext.
+  const saveProfile = async () => {
     const cleanName = editName.trim();
-    const cleanEmail = editEmail.trim();
+    const cleanEmail = editEmail.trim().toLowerCase();
 
     if (!cleanName || !cleanEmail) {
-      Alert.alert('Missing details', 'Please enter both your name and email.');
+      Alert.alert(
+        'Missing details',
+        'Please enter both your name and email.'
+      );
       return;
     }
 
-    setUser((current) => ({ ...current, name: cleanName, email: cleanEmail }));
-    setEditVisible(false);
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(cleanEmail)) {
+      Alert.alert('Invalid Email', 'Please enter a valid email address.');
+      return;
+    }
+
+    try {
+      setSavingProfile(true);
+      await updateProfile(cleanName, cleanEmail);
+      setEditVisible(false);
+      Alert.alert(
+        'Profile Updated',
+        'Your profile details have been updated successfully.'
+      );
+    } catch (error: any) {
+      Alert.alert(
+        'Update Failed',
+        error?.message || 'Unable to update your profile. Please try again.'
+      );
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
+  // Bottom navigation
   const handleTabPress = (tab: NavigationTab) => {
     switch (tab) {
       case NavigationTab.HOME:
         navigation?.navigate?.('Dashboard');
         break;
+
       case NavigationTab.RANKS:
         navigation?.navigate?.('Leaderboard');
         break;
+
       case NavigationTab.HISTORY:
-        navigation?.navigate?.('GameResult');
+        navigation?.navigate?.('History');
         break;
+
       case NavigationTab.PROFILE:
         navigation?.navigate?.('Profile');
         break;
+
       default:
         break;
     }
   };
 
+  // Logout
   const handleLogout = () => {
-    Alert.alert('Log out?', 'You will need to sign in again to continue your streak.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Log Out',
-        style: 'destructive',
-        onPress: () => navigation?.reset?.({ index: 0, routes: [{ name: 'Login' }] }),
-      },
-    ]);
+    Alert.alert(
+      'Log out?',
+      'You will need to sign in again to continue your streak.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Log Out',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await logout();
+              navigation?.reset?.({
+                index: 0,
+                routes: [{ name: 'Login' }],
+              });
+            } catch (error) {
+              Alert.alert('Logout Failed', 'Please try again.');
+            }
+          },
+        },
+      ]
+    );
   };
 
   return (
-    <View style={styles.root}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.bar} />
+    <ImageBackground
+      source={require('../assets/images/puzzle_yellow_background_3.png')}
+      style={styles.root}
+      resizeMode="cover"
+    >
+      <StatusBar
+        barStyle="dark-content"
+        backgroundColor={COLORS.bar}
+      />
 
-      {/* HEADER - same design as GameResult */}
+      {/* HEADER */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => navigation?.goBack?.()}
           activeOpacity={0.8}
         >
-          <Ionicons name="chevron-back" size={29} color={COLORS.ink} />
+          <Ionicons
+            name="chevron-back"
+            size={29}
+            color={COLORS.ink}
+          />
         </TouchableOpacity>
 
         <View style={styles.headerTitleContainer}>
-          <Text style={styles.logo}>Mindora</Text>
-          <Text style={styles.headerSubtitle}>Active Puzzle</Text>
+          <Text style={styles.logo} numberOfLines={1}>
+            {user.name || 'Player'}
+          </Text>
+
+          <Text style={styles.headerSubtitle} numberOfLines={1}>
+            {user.email || 'Your profile'}
+          </Text>
         </View>
 
         <TouchableOpacity
@@ -246,216 +471,197 @@ export default function ProfileScreen({ navigation }: Props) {
             resizeMode="cover"
           />
         </TouchableOpacity>
-
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Profile card */}
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* PROFILE CARD */}
         <LinearGradient
           colors={['#FFF9E8', '#FFFDF7']}
           style={styles.profileCard}
         >
           <View style={styles.profileTopRow}>
             <View style={styles.avatarContainer}>
-              <Image
-                source={user.avatar || require('../assets/images/avatar_abi.png')}
-                style={styles.avatar}
-                resizeMode="cover"
-              />
+              <Animated.View
+                style={{ transform: [{ scale: avatarScale }] }}
+              >
+                <Image
+                  source={user.avatar || require('../assets/images/avatar_abi.png')}
+                  style={styles.avatar}
+                  resizeMode="cover"
+                />
+              </Animated.View>
+
               <TouchableOpacity
                 style={styles.changeAvatarButton}
                 onPress={changeAvatar}
                 activeOpacity={0.85}
                 accessibilityLabel="Change profile picture"
               >
-                <Ionicons name="add" size={20} color={COLORS.white} />
+                <Ionicons
+                  name="add"
+                  size={20}
+                  color={COLORS.white}
+                />
               </TouchableOpacity>
             </View>
 
             <View style={styles.profileInfo}>
               <View style={styles.nameAndEditRow}>
-                <Text style={styles.name} numberOfLines={1}>{user.name}</Text>
+                <Text style={styles.name} numberOfLines={1}>
+                  {user.name}
+                </Text>
+
                 <TouchableOpacity
                   style={styles.editProfileButton}
                   onPress={openEditProfile}
                   activeOpacity={0.85}
                 >
-                  <Image
+                  <AnimatedIcon
                     source={require('../assets/images/edit_gamepad.png')}
                     style={styles.editGamepadIcon}
-                    resizeMode="contain"
+                    duration={1300}
                   />
-                  <Text style={styles.editProfileButtonText}>Edit</Text>
+
+                  <Text style={styles.editProfileButtonText}>
+                    Edit
+                  </Text>
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.email} numberOfLines={1}>{user.email}</Text>
+              <Text style={styles.email} numberOfLines={1}>
+                {user.email}
+              </Text>
 
               <View style={styles.levelChip}>
-                <Image
+                <AnimatedIcon
                   source={require('../assets/images/star_badge.png')}
                   style={styles.levelStarIcon}
-                  resizeMode="contain"
+                  duration={1500}
                 />
+
                 <Text style={styles.levelChipText}>
-                  Level {USER.level} <Text style={styles.levelDot}>•</Text> {USER.title}
+                  Level {currentLevel}{' '}
+                  <Text style={styles.levelDot}>•</Text>{' '}
+                  {playerTitle}
                 </Text>
               </View>
             </View>
           </View>
         </LinearGradient>
 
-        {/* Career metrics */}
+        {/* CAREER METRICS */}
         <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>Career Metrics</Text>
-        </View>
-
-        <View style={styles.metricsGrid}>
-          <MetricCard
-            label="Total Score"
-            iconBg="#F9D95C"
-            icon={<Image source={require('../assets/images/trophy.png')} style={styles.metricCartoonIcon} resizeMode="contain" />}
-          >
-            <Text style={styles.metricValue}>
-              {USER.totalScore} <Text style={styles.metricUnit}>pts</Text>
-            </Text>
-          </MetricCard>
-
-          <MetricCard
-            label="Personal Best"
-            iconBg="#33BFFF"
-            icon={<Image source={require('../assets/images/personal_best.png')} style={styles.metricCartoonIcon} resizeMode="contain" />}
-          >
-            <Text style={styles.metricValue}>
-              {USER.personalBest} <Text style={styles.metricUnit}>pts</Text>
-            </Text>
-          </MetricCard>
-
-          <MetricCard
-            label="Progression"
-            iconBg="#F9D95C"
-            icon={<Image source={require('../assets/images/progression.png')} style={styles.metricCartoonIcon} resizeMode="contain" />}
-          >
-            <Text style={styles.progText}>{USER.progression}</Text>
-            <Text style={styles.progStatus}>{USER.progressionStatus}</Text>
-          </MetricCard>
-
-          <MetricCard
-            label="Win Rate"
-            iconBg="#F9D95C"
-            icon={<Image source={require('../assets/images/win_rate.png')} style={styles.metricCartoonIcon} resizeMode="contain" />}
-          >
-            <Text style={styles.metricValue}>{USER.winRate}%</Text>
-            <Text style={styles.accuracy}>Accuracy</Text>
-          </MetricCard>
-        </View>
-
-        {/* Trophy vault */}
-        <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>Trophy Vault</Text>
-          <Text style={styles.mastered}>
-            {masteredCount} of {TROPHIES.length} Mastered
+          <Text style={styles.sectionTitle}>
+            Career Metrics
           </Text>
         </View>
 
-        <View style={{ gap: 16 }}>
-          {TROPHIES.map((t) => (
-            <View key={t.title} style={styles.trophyCard}>
-              <View style={[styles.trophyIcon, { backgroundColor: t.tint }]}>
-                <Image
-                  source={t.image}
-                  style={[styles.trophyCartoonIcon, !t.unlocked && styles.lockedTrophyIcon]}
-                  resizeMode="contain"
-                />
-              </View>
-              <View style={{ flex: 1, marginLeft: 16 }}>
-                <Text style={[styles.trophyTitle, !t.unlocked && { color: COLORS.muted }]}>
-                  {t.title}
-                </Text>
-                <Text style={styles.trophyDesc}>{t.desc}</Text>
-              </View>
-            </View>
-          ))}
+        <View style={styles.metricsGrid}>
+          {/* Total Score */}
+          <MetricCard
+            label="Total Score"
+            iconBg="#F9D95C"
+            icon={
+              <AnimatedIcon
+                source={require('../assets/images/trophy.png')}
+                style={styles.metricCartoonIcon}
+              />
+            }
+          >
+            <Text style={styles.metricValue}>
+              {statsLoading ? '...' : gameStats.total_score}
+              <Text style={styles.metricUnit}> pts</Text>
+            </Text>
+          </MetricCard>
+
+          {/* Personal Best */}
+          <MetricCard
+            label="Personal Best"
+            iconBg="#33BFFF"
+            icon={
+              <AnimatedIcon
+                source={require('../assets/images/personal_best.png')}
+                style={styles.metricCartoonIcon}
+              />
+            }
+          >
+            <Text style={styles.metricValue}>
+              {statsLoading ? '...' : gameStats.personal_best}
+              <Text style={styles.metricUnit}> pts</Text>
+            </Text>
+          </MetricCard>
+
+          {/* Progression */}
+          <MetricCard
+            label="Progression"
+            iconBg="#F9D95C"
+            icon={
+              <AnimatedIcon
+                source={require('../assets/images/progression.png')}
+                style={styles.metricCartoonIcon}
+              />
+            }
+          >
+            <Text style={styles.progText}>
+              {progressLoading ? 'Loading...' : progressionText}
+            </Text>
+
+            <Text style={styles.progStatus}>
+              {progressLoading ? '' : progressionStatus}
+            </Text>
+          </MetricCard>
+
+          {/* Win Rate */}
+          <MetricCard
+            label="Win Rate"
+            iconBg="#F9D95C"
+            icon={
+              <AnimatedIcon
+                source={require('../assets/images/win_rate.png')}
+                style={styles.metricCartoonIcon}
+              />
+            }
+          >
+            <Text style={styles.metricValue}>
+              {statsLoading ? '...' : `${gameStats.win_rate}%`}
+            </Text>
+
+            <Text style={styles.accuracy}>
+              {statsLoading
+                ? 'Loading...'
+                : `${gameStats.games_won}/${gameStats.games_played} Games Won`}
+            </Text>
+          </MetricCard>
         </View>
 
-        {/* Settings */}
-        <View style={styles.settingsCard}>
-          <Text style={styles.settingsTitle}>Game Settings</Text>
+        {/* LOG OUT */}
+        <TouchableOpacity
+          style={styles.logoutBtn}
+          onPress={handleLogout}
+          activeOpacity={0.85}
+        >
+          <Image
+            source={require('../assets/images/logout.png')}
+            style={styles.logoutCartoonIcon}
+            resizeMode="contain"
+          />
 
-          <View style={styles.settingRow}>
-            <View style={styles.settingIcon}>
-              <Image source={require('../assets/images/sound_effects.png')} style={styles.settingCartoonIcon} resizeMode="contain" />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingName}>Sound Effects</Text>
-              <Text style={styles.settingDesc}>Game clicks and puzzle sounds</Text>
-            </View>
-            <Switch
-              value={soundOn}
-              onValueChange={setSoundOn}
-              trackColor={{ false: '#E4D9A0', true: COLORS.yellow }}
-              thumbColor={COLORS.white}
-            />
-          </View>
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingIcon}>
-              <Image source={require('../assets/images/background_music.png')} style={styles.settingCartoonIcon} resizeMode="contain" />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingName}>Background Music</Text>
-              <Text style={styles.settingDesc}>Music while playing the game</Text>
-            </View>
-            <Switch
-              value={musicOn}
-              onValueChange={setMusicOn}
-              trackColor={{ false: '#E4D9A0', true: COLORS.yellow }}
-              thumbColor={COLORS.white}
-            />
-          </View>
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingIcon}>
-              <Image source={require('../assets/images/vibration.png')} style={styles.settingCartoonIcon} resizeMode="contain" />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingName}>Vibration</Text>
-              <Text style={styles.settingDesc}>Feedback for answers and button taps</Text>
-            </View>
-            <Switch
-              value={vibrationOn}
-              onValueChange={setVibrationOn}
-              trackColor={{ false: '#E4D9A0', true: COLORS.yellow }}
-              thumbColor={COLORS.white}
-            />
-          </View>
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingIcon}>
-              <Image source={require('../assets/images/high_contrast.png')} style={styles.settingCartoonIcon} resizeMode="contain" />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingName}>High Contrast Numbers</Text>
-              <Text style={styles.settingDesc}>Make puzzle numbers easier to see</Text>
-            </View>
-            <Switch
-              value={contrastOn}
-              onValueChange={setContrastOn}
-              trackColor={{ false: '#E4D9A0', true: COLORS.yellow }}
-              thumbColor={COLORS.white}
-            />
-          </View>
-        </View>
-
-        {/* Log out */}
-        <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} activeOpacity={0.85}>
-          <Image source={require('../assets/images/logout.png')} style={styles.logoutCartoonIcon} resizeMode="contain" />
-          <Text style={styles.logoutText}>Log Out of Mindora</Text>
+          <Text style={styles.logoutText}>
+            Log Out of Mindora
+          </Text>
         </TouchableOpacity>
       </ScrollView>
 
-      {/* BOTTOM NAVIGATION - same design as GameResult */}
-      <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      {/* BOTTOM NAVIGATION */}
+      <View
+        style={[
+          styles.bottomNav,
+          { paddingBottom: Math.max(insets.bottom, 8) },
+        ]}
+      >
         {NAV.map((item) => (
           <TouchableOpacity
             key={item.tab}
@@ -466,17 +672,25 @@ export default function ProfileScreen({ navigation }: Props) {
             <View
               style={[
                 styles.navIconBox,
-                item.tab === NavigationTab.PROFILE && styles.navItemActive,
+                item.tab === NavigationTab.PROFILE &&
+                  styles.navItemActive,
               ]}
             >
-              <Image source={item.image} style={styles.navImage} resizeMode="contain" />
-              <Text style={styles.navLabel}>{item.label}</Text>
+              <Image
+                source={item.image}
+                style={styles.navImage}
+                resizeMode="contain"
+              />
+
+              <Text style={styles.navLabel}>
+                {item.label}
+              </Text>
             </View>
           </TouchableOpacity>
         ))}
       </View>
 
-      {/* Edit profile popup */}
+      {/* EDIT PROFILE POPUP */}
       <Modal
         visible={editVisible}
         transparent
@@ -488,8 +702,14 @@ export default function ProfileScreen({ navigation }: Props) {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <View style={styles.editCard}>
-            <Text style={styles.editTitle}>Edit Profile</Text>
-            <Text style={styles.inputLabel}>Name</Text>
+            <Text style={styles.editTitle}>
+              Edit Profile
+            </Text>
+
+            <Text style={styles.inputLabel}>
+              Name
+            </Text>
+
             <TextInput
               value={editName}
               onChangeText={setEditName}
@@ -497,7 +717,11 @@ export default function ProfileScreen({ navigation }: Props) {
               style={styles.editInput}
               autoCapitalize="words"
             />
-            <Text style={styles.inputLabel}>Email</Text>
+
+            <Text style={styles.inputLabel}>
+              Email
+            </Text>
+
             <TextInput
               value={editEmail}
               onChangeText={setEditEmail}
@@ -506,24 +730,35 @@ export default function ProfileScreen({ navigation }: Props) {
               keyboardType="email-address"
               autoCapitalize="none"
             />
+
             <View style={styles.editActions}>
               <TouchableOpacity
                 style={[styles.editButton, styles.cancelButton]}
                 onPress={() => setEditVisible(false)}
               >
-                <Text style={styles.cancelText}>Cancel</Text>
+                <Text style={styles.cancelText}>
+                  Cancel
+                </Text>
               </TouchableOpacity>
+
               <TouchableOpacity
-                style={[styles.editButton, styles.saveButton]}
+                style={[
+                  styles.editButton,
+                  styles.saveButton,
+                  savingProfile && { opacity: 0.6 },
+                ]}
                 onPress={saveProfile}
+                disabled={savingProfile}
               >
-                <Text style={styles.saveText}>Save</Text>
+                <Text style={styles.saveText}>
+                  {savingProfile ? 'Saving...' : 'Save'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
-    </View>
+    </ImageBackground>
   );
 }
 
@@ -536,9 +771,12 @@ const shadow = {
 } as const;
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.white },
+  root: {
+    flex: 1,
+    backgroundColor: '#FFF4C2',
+  },
 
-  /* HEADER - matching GameResult */
+  /* HEADER */
   header: {
     height: 65,
     backgroundColor: COLORS.bar,
@@ -547,6 +785,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
   },
+
   backButton: {
     width: 43,
     height: 43,
@@ -555,21 +794,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   headerTitleContainer: {
     flex: 1,
     alignItems: 'flex-end',
     marginRight: 10,
   },
+
   logo: {
     fontSize: 24,
     fontWeight: '900',
     color: COLORS.ink,
   },
+
   headerSubtitle: {
     fontSize: 15,
     fontWeight: '800',
     color: COLORS.teal,
   },
+
   profileButton: {
     width: 48,
     height: 48,
@@ -582,15 +825,20 @@ const styles = StyleSheet.create({
     borderColor: COLORS.white,
     marginRight: 8,
   },
+
   headerAvatarImage: {
     width: '100%',
     height: '100%',
     borderRadius: 24,
   },
 
-  scroll: { paddingHorizontal: 18, paddingTop: 20, paddingBottom: 32 },
+  scroll: {
+    paddingHorizontal: 18,
+    paddingTop: 20,
+    paddingBottom: 32,
+  },
 
-  /* profile card */
+  /* PROFILE CARD */
   profileCard: {
     borderRadius: 20,
     borderWidth: 1.5,
@@ -599,18 +847,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     ...shadow,
   },
+
   profileTopRow: {
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,
   },
+
   avatarContainer: {
     width: 82,
     height: 82,
     position: 'relative',
     flexShrink: 0,
   },
+
   avatar: {
     width: 82,
     height: 82,
@@ -618,6 +869,7 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: COLORS.yellow,
   },
+
   changeAvatarButton: {
     position: 'absolute',
     right: -2,
@@ -632,11 +884,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadow,
   },
+
   profileInfo: {
     flex: 1,
     minWidth: 0,
     justifyContent: 'center',
   },
+
   nameAndEditRow: {
     width: '100%',
     flexDirection: 'row',
@@ -644,6 +898,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 6,
   },
+
   editProfileButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -657,15 +912,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     flexShrink: 0,
   },
+
   editProfileButtonText: {
     color: COLORS.ink,
     fontSize: 12,
     fontWeight: '800',
   },
+
   editGamepadIcon: {
     width: 22,
     height: 22,
   },
+
   avatarFallback: {
     backgroundColor: '#F3D98A',
     borderWidth: 1,
@@ -673,14 +931,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarLetter: { fontSize: 34, fontWeight: '800', color: COLORS.brown },
-  name: { fontSize: 22, fontWeight: '900', color: COLORS.ink },
+
+  avatarLetter: {
+    fontSize: 34,
+    fontWeight: '800',
+    color: COLORS.brown,
+  },
+
+  name: {
+    fontSize: 22,
+    fontWeight: '900',
+    color: COLORS.ink,
+  },
+
   email: {
     fontSize: 14,
     color: COLORS.ink,
     marginTop: 5,
     flexShrink: 1,
   },
+
   levelChip: {
     alignSelf: 'flex-start',
     marginTop: 10,
@@ -693,23 +963,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     maxWidth: '100%',
   },
+
   levelStarIcon: {
     width: 25,
     height: 25,
     flexShrink: 0,
   },
+
   levelChipText: {
     fontSize: 13,
     fontWeight: '800',
     color: COLORS.brown,
     flexShrink: 1,
   },
+
   levelDot: {
     color: COLORS.brown,
     fontWeight: '900',
   },
 
-  /* section headers */
+  /* SECTION HEADERS */
   sectionHead: {
     marginTop: 34,
     marginBottom: 14,
@@ -718,17 +991,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 2,
   },
-  sectionTitle: { fontSize: 20, fontWeight: '700', color: COLORS.ink },
-  rankLink: { fontSize: 15, fontWeight: '600', color: COLORS.teal },
-  mastered: { fontSize: 15, fontWeight: '700', color: COLORS.brown },
 
-  /* metrics */
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.ink,
+  },
+
+  rankLink: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.teal,
+  },
+
+  mastered: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.brown,
+  },
+
+  /* METRICS */
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
     rowGap: 20,
   },
+
   metricCard: {
     width: '48%',
     minHeight: 84,
@@ -738,8 +1027,19 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 12,
   },
-  metricTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  metricLabel: { fontSize: 14, fontWeight: '700', color: COLORS.brown },
+
+  metricTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+
+  metricLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.brown,
+  },
+
   metricIcon: {
     width: 42,
     height: 42,
@@ -747,63 +1047,66 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  metricCartoonIcon: { width: 40, height: 40 },
-  inlineCartoonIcon: { width: 28, height: 28 },
-  trophyCartoonIcon: { width: 58, height: 58 },
-  lockedTrophyIcon: { opacity: 0.55 },
-  settingCartoonIcon: { width: 42, height: 42 },
-  logoutCartoonIcon: { width: 34, height: 34 },
-  metricValue: { marginTop: 2, fontSize: 27, fontWeight: '800', color: COLORS.ink },
-  metricUnit: { fontSize: 15, fontWeight: '700', color: COLORS.teal },
-  progText: { marginTop: 8, fontSize: 20, fontWeight: '700', color: COLORS.ink },
-  progStatus: { marginTop: 4, fontSize: 15, fontWeight: '700', color: COLORS.teal },
-  accuracy: { fontSize: 15,fontWeight: '700', color: COLORS.teal },
 
-  /* trophies */
-  trophyCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.cardBg,
-    borderWidth: 1.5,
-    borderColor: COLORS.cardBorder,
-    borderRadius: 14,
-    paddingVertical: 20,
-    paddingHorizontal: 28,
+  metricCartoonIcon: {
+    width: 40,
+    height: 40,
   },
-  trophyIcon: {
-    width: 66,
-    height: 66,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  trophyTitle: { fontSize: 20, fontWeight: '700', color: COLORS.ink },
-  trophyDesc: { marginTop: 2, fontSize: 16, lineHeight: 22, color: COLORS.brown },
 
-  /* settings */
-  settingsCard: {
-    marginTop: 28,
-    backgroundColor: COLORS.cardBg,
-    borderWidth: 1.5,
-    borderColor: COLORS.cardBorder,
-    borderRadius: 14,
-    padding: 12,
+  inlineCartoonIcon: {
+    width: 28,
+    height: 28,
   },
-  settingsTitle: { fontSize: 20, fontWeight: '700', color: COLORS.ink },
-  settingRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
-  settingIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: COLORS.yellow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  settingText: { flex: 1, marginLeft: 16 },
-  settingName: { fontSize: 18, fontWeight: '700', color: COLORS.ink },
-  settingDesc: { fontSize: 16, color: COLORS.brown },
 
-  /* logout */
+  trophyCartoonIcon: {
+    width: 58,
+    height: 58,
+  },
+
+  settingCartoonIcon: {
+    width: 42,
+    height: 42,
+  },
+
+  logoutCartoonIcon: {
+    width: 34,
+    height: 34,
+  },
+
+  metricValue: {
+    marginTop: 2,
+    fontSize: 27,
+    fontWeight: '800',
+    color: COLORS.ink,
+  },
+
+  metricUnit: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.teal,
+  },
+
+  progText: {
+    marginTop: 8,
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.ink,
+  },
+
+  progStatus: {
+    marginTop: 4,
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.teal,
+  },
+
+  accuracy: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.teal,
+  },
+
+  /* LOGOUT */
   logoutBtn: {
     alignSelf: 'center',
     marginTop: 22,
@@ -817,9 +1120,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.logoutBg,
     ...shadow,
   },
-  logoutText: { fontSize: 20, fontWeight: '600', color: COLORS.logoutText },
 
-  /* BOTTOM NAVIGATION - matching GameResult */
+  logoutText: {
+    fontSize: 20,
+    fontWeight: '600',
+    color: COLORS.logoutText,
+  },
+
+  /* BOTTOM NAVIGATION */
   bottomNav: {
     minHeight: 78,
     backgroundColor: '#FFE99B',
@@ -829,11 +1137,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingTop: 4,
   },
+
   navItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   navIconBox: {
     width: '83%',
     height: 69,
@@ -842,21 +1152,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   navItemActive: {
     backgroundColor: '#EBCB4A',
   },
+
   navImage: {
     width: 50,
     height: 50,
     marginBottom: 2,
   },
+
   navLabel: {
     fontSize: 12,
     fontWeight: '900',
     color: '#62552D',
   },
 
-  /* edit profile popup */
+  /* EDIT PROFILE POPUP */
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',
@@ -864,6 +1177,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 24,
   },
+
   editCard: {
     width: '100%',
     maxWidth: 420,
@@ -872,18 +1186,21 @@ const styles = StyleSheet.create({
     padding: 22,
     ...shadow,
   },
+
   editTitle: {
     fontSize: 22,
     fontWeight: '800',
     color: COLORS.ink,
     marginBottom: 18,
   },
+
   inputLabel: {
     fontSize: 14,
     fontWeight: '700',
     color: COLORS.brown,
     marginBottom: 6,
   },
+
   editInput: {
     borderWidth: 1,
     borderColor: '#D8CC91',
@@ -894,12 +1211,14 @@ const styles = StyleSheet.create({
     color: COLORS.ink,
     marginBottom: 14,
   },
+
   editActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 10,
     marginTop: 4,
   },
+
   editButton: {
     minWidth: 92,
     paddingVertical: 11,
@@ -907,8 +1226,22 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
   },
-  cancelButton: { backgroundColor: '#F0EBDD' },
-  saveButton: { backgroundColor: COLORS.yellow },
-  cancelText: { color: COLORS.brown, fontWeight: '700' },
-  saveText: { color: COLORS.ink, fontWeight: '800' },
+
+  cancelButton: {
+    backgroundColor: '#F0EBDD',
+  },
+
+  saveButton: {
+    backgroundColor: COLORS.yellow,
+  },
+
+  cancelText: {
+    color: COLORS.brown,
+    fontWeight: '700',
+  },
+
+  saveText: {
+    color: COLORS.ink,
+    fontWeight: '800',
+  },
 });

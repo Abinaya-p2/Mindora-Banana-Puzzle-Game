@@ -30,6 +30,12 @@ import {
   fetchBananaPuzzle,
 } from "../services/bananaApi";
 import { COLORS } from "../styles/commonStyles";
+import { saveGameResult } from "../services/api";
+import {
+  getDashboardProgress,
+  updateGameProgress,
+  type GameLevel,
+} from "../services/gameProgressApi";
 
 // COMPONENTS
 import CommonHeader from "../components/CommonHeader";
@@ -56,17 +62,20 @@ const LEVEL_SETTINGS = {
     difficulty: "Easy",
     time: 45,
     points: 10,
-    questions: 5, },
+    questions: 3,
+  },
   2: {
     difficulty: "Medium",
     time: 30,
     points: 20,
-    questions: 8,},
+    questions: 5,
+  },
   3: {
     difficulty: "Hard",
     time: 20,
     points: 30,
-    questions: 10,},
+    questions: 7,
+  },
 } as const;
 
 // BOTTOM NAVIGATION
@@ -239,43 +248,148 @@ const {
   };
 
   // NEXT PUZZLE / LEVEL COMPLETE
-  const goToNextPuzzle = useCallback(() => {
+  const goToNextPuzzle = useCallback(async () => {
     setKeypadVisible(false);
 
     if (questionNumber >= TOTAL_QUESTIONS) {
+      // Prevent duplicate completion requests.
+      if (levelCompleted.current) {
+        return;
+      }
+
       levelCompleted.current = true;
       setPaused(true);
 
-      // Send this level's result and the accumulated score to GameResult.
-      const elapsedSeconds = startTimeRef.current
-  ? Math.floor((Date.now() - startTimeRef.current) / 1000)
-  : 0;
+      // Score for this level only (initialScore may contain previous levels).
+      const levelScore = Math.max(0, scoreRef.current - initialScore);
+      const correctAnswers = correctAnswersRef.current;
+      const isWon = correctAnswers >= Math.ceil(TOTAL_QUESTIONS / 2);
 
-   const minutes = Math.floor(elapsedSeconds / 60);
-   const seconds = elapsedSeconds % 60;
-   const formattedTime = `${minutes}m ${seconds}s`;
-  navigation?.navigate?.(AppScreen.GAME_RESULT, {
-    level: levelNumber,
-    score: scoreRef.current,
-    totalScore: scoreRef.current,
-    correct: correctAnswersRef.current,
-    total: TOTAL_QUESTIONS,
-    timeTaken: formattedTime,
-   });
+      const elapsedSeconds = startTimeRef.current
+        ? Math.floor((Date.now() - startTimeRef.current) / 1000)
+        : 0;
+
+      const minutes = Math.floor(elapsedSeconds / 60);
+      const seconds = elapsedSeconds % 60;
+      const formattedTime = `${minutes}m ${seconds}s`;
+
+      let resultSaved = false;
+      let resultError = "";
+      let progressSaved = false;
+      let progressError = "";
+
+      // Get the real database level_id once; both APIs use this ID.
+      let currentLevel: { level_id: number; level_number: number } | undefined;
+
+      try {
+        const dashboardResponse = await getDashboardProgress();
+
+        // Support both API response formats:
+        // 1. An array of level records
+        // 2. A dashboard object containing { progress: [...] }
+        const dashboardLevels: GameLevel[] = Array.isArray(dashboardResponse)
+          ? dashboardResponse
+          : Array.isArray(
+              (dashboardResponse as unknown as { progress?: GameLevel[] })
+                ?.progress
+            )
+            ? (dashboardResponse as unknown as { progress: GameLevel[] })
+                .progress
+            : [];
+
+        currentLevel = dashboardLevels.find(
+          (item) => item.level_number === levelNumber
+        );
+
+        if (!currentLevel) {
+          throw new Error(
+            `Level ${levelNumber} was not found in your game progress.`
+          );
+        }
+      } catch (error) {
+        const message = error instanceof Error
+          ? error.message
+          : "Unable to find the database level ID.";
+
+        resultError = message;
+        progressError = message;
+        console.log("Get level ID error:", error);
+      }
+
+      // Save the individual game result to game_results.
+      if (currentLevel) {
+        try {
+          await saveGameResult({
+            level_id: currentLevel.level_id,
+            score: levelScore,
+            correct_answers: correctAnswers,
+            total_questions: TOTAL_QUESTIONS,
+            is_won: isWon,
+          });
+          resultSaved = true;
+        } catch (error) {
+          resultError = error instanceof Error
+            ? error.message
+            : "Unable to save your game result.";
+          console.log("Game result save error:", error);
+        }
+
+        // Save level progress independently from the game result.
+        try {
+          await updateGameProgress(
+            currentLevel.level_id,
+            true,
+            levelScore
+          );
+          progressSaved = true;
+        } catch (error) {
+          progressError = error instanceof Error
+            ? error.message
+            : "Unable to save your game progress.";
+          console.log("Game progress save error:", error);
+        }
+      }
+
+      // Open the result screen after both save attempts.
+      navigation?.navigate?.(AppScreen.GAME_RESULT, {
+        level: levelNumber,
+        score: levelScore,
+        totalScore: scoreRef.current,
+        correct: correctAnswers,
+        total: TOTAL_QUESTIONS,
+        timeTaken: formattedTime,
+        resultSaved,
+        resultError,
+        progressSaved,
+        progressError,
+      });
+
+      if (!resultSaved || !progressSaved) {
+        const errors = [
+          !resultSaved ? `Game result: ${resultError || "Not saved."}` : "",
+          !progressSaved ? `Game progress: ${progressError || "Not saved."}` : "",
+        ].filter(Boolean).join("\n\n");
+
+        Alert.alert(
+          "Save Status",
+          `${errors}\n\nYour result screen is available. Please check your connection and try again if needed.`
+        );
+      }
+
       return;
     }
+
     setQuestionNumber((previousNumber) => previousNumber + 1);
     loadPuzzle();
-
   }, [
     questionNumber,
     TOTAL_QUESTIONS,
     levelNumber,
-    score,
+    initialScore,
+    navigation,
     loadPuzzle,
   ]);
 
- 
   // TIMER
   useEffect(() => {
     if (
@@ -373,7 +487,7 @@ const {
       showGameMessage(
         "Wrong Answer!",
         "That's not correct. Try the next puzzle!",
-         "🫣",
+         "🥲",
         "Next Puzzle",
         goToNextPuzzle
       );

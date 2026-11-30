@@ -1,5 +1,6 @@
 
 import React, { useState } from "react";
+
 import {
   Alert,
   Image,
@@ -13,14 +14,15 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
 type EmailOtpVerificationProps = {
   email?: string;
   onBack?: () => void;
-  onVerify?: (otp: string) => void;
-  onResend?: () => void;
+  onVerify?: (otp: string) => Promise<void>;
+  onResend?: () => Promise<void>;
 };
 
 const COLORS = {
@@ -39,29 +41,89 @@ export default function EmailOtpVerificationScreen({
   onResend,
 }: EmailOtpVerificationProps) {
   const [otp, setOtp] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [resending, setResending] = useState(false);
 
-  const handleVerify = () => {
-    if (otp.length !== 6) {
-      Alert.alert("Invalid OTP", "Please enter the 6-digit OTP.");
+  // ==========================================
+  // VERIFY OTP
+  // ==========================================
+
+  const handleVerify = async () => {
+    if (verifying || resending) return;
+
+    const enteredOtp = otp.trim();
+
+    if (!/^\d{6}$/.test(enteredOtp)) {
+      Alert.alert(
+        "Invalid OTP",
+        "Please enter the 6-digit OTP."
+      );
       return;
     }
 
     if (!onVerify) {
       Alert.alert(
         "Not Connected",
-        "Connect OTP verification to your backend."
+        "OTP verification service is not connected."
       );
       return;
     }
 
-    onVerify(otp);
+    try {
+      setVerifying(true);
+
+      await onVerify(enteredOtp);
+
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "OTP verification failed. Please try again.";
+
+      Alert.alert("Verification Failed", message);
+
+    } finally {
+      setVerifying(false);
+    }
   };
 
-  const handleResend = () => {
-    if (onResend) {
-      onResend();
-    } else {
-      Alert.alert("Not Connected", "Connect the resend OTP service.");
+  // ==========================================
+  // RESEND OTP
+  // ==========================================
+
+  const handleResend = async () => {
+    if (resending || verifying) return;
+
+    if (!onResend) {
+      Alert.alert(
+        "Not Connected",
+        "Resend OTP service is not connected."
+      );
+      return;
+    }
+
+    try {
+      setResending(true);
+
+      await onResend();
+
+      setOtp("");
+
+      Alert.alert(
+        "OTP Sent",
+        "A new verification code has been sent to your email."
+      );
+
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Unable to resend OTP. Please try again.";
+
+      Alert.alert("Resend Failed", message);
+
+    } finally {
+      setResending(false);
     }
   };
 
@@ -79,6 +141,7 @@ export default function EmailOtpVerificationScreen({
           <ScrollView
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
             {/* TOP BACK BUTTON */}
@@ -86,9 +149,17 @@ export default function EmailOtpVerificationScreen({
               style={styles.backButton}
               onPress={onBack}
               activeOpacity={0.8}
+              disabled={verifying || resending}
             >
-              <Ionicons name="arrow-back" size={23} color={COLORS.ink} />
-              <Text style={styles.backText}>Back</Text>
+              <Ionicons
+                name="arrow-back"
+                size={23}
+                color={COLORS.ink}
+              />
+
+              <Text style={styles.backText}>
+                Back
+              </Text>
             </TouchableOpacity>
 
             <View style={styles.content}>
@@ -101,7 +172,10 @@ export default function EmailOtpVerificationScreen({
                 />
               </View>
 
-              <Text style={styles.title}>Verify Your Email</Text>
+              {/* TITLE */}
+              <Text style={styles.title}>
+                Verify Your Email
+              </Text>
 
               <Text style={styles.description}>
                 We have sent a 6-digit verification code to
@@ -111,14 +185,18 @@ export default function EmailOtpVerificationScreen({
                 {email || "your email address"}
               </Text>
 
-              <Text style={styles.label}>Enter Verification Code</Text>
+              <Text style={styles.label}>
+                Enter Verification Code
+              </Text>
 
               {/* OTP INPUT */}
               <View style={styles.otpContainer}>
                 <TextInput
                   value={otp}
                   onChangeText={(value) =>
-                    setOtp(value.replace(/[^0-9]/g, "").slice(0, 6))
+                    setOtp(
+                      value.replace(/[^0-9]/g, "").slice(0, 6)
+                    )
                   }
                   placeholder="000000"
                   placeholderTextColor="#B0A99A"
@@ -126,7 +204,8 @@ export default function EmailOtpVerificationScreen({
                   maxLength={6}
                   style={styles.otpInput}
                   textAlign="center"
-                  autoFocus
+                  editable={!verifying && !resending}
+                  autoCorrect={false}
                 />
               </View>
 
@@ -135,22 +214,35 @@ export default function EmailOtpVerificationScreen({
                 onPress={handleResend}
                 style={styles.resendButton}
                 activeOpacity={0.7}
+                disabled={verifying || resending}
               >
                 <Text style={styles.resendText}>
-                  Didn't receive the code?{" "}
-                  <Text style={styles.resendHighlight}>
-                    Resend OTP
-                  </Text>
+                  {resending
+                    ? "Sending new OTP..."
+                    : "Didn't receive the code? "}
+                  {!resending && (
+                    <Text style={styles.resendHighlight}>
+                      Resend OTP
+                    </Text>
+                  )}
                 </Text>
               </TouchableOpacity>
 
               {/* VERIFY BUTTON */}
               <TouchableOpacity
-                style={styles.verifyButton}
+                style={[
+                  styles.verifyButton,
+                  (verifying || resending) &&
+                    styles.disabledButton,
+                ]}
                 onPress={handleVerify}
                 activeOpacity={0.85}
+                disabled={verifying || resending}
               >
-                <Text style={styles.verifyButtonText}>Verify OTP</Text>
+                <Text style={styles.verifyButtonText}>
+                  {verifying ? "Verifying..." : "Verify OTP"}
+                </Text>
+
                 <Ionicons
                   name="arrow-forward"
                   size={23}
@@ -169,18 +261,22 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+
   safeArea: {
     flex: 1,
   },
+
   keyboardView: {
     flex: 1,
   },
+
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 25,
     paddingTop: 16,
     paddingBottom: 30,
   },
+
   backButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -188,17 +284,21 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 4,
   },
+
   backText: {
     color: COLORS.ink,
     fontSize: 15,
     fontWeight: "800",
     marginLeft: 8,
   },
+
   content: {
-    flex: 1,
-    justifyContent: "center",
+    flexGrow: 1,
+    justifyContent: "flex-start",
+    paddingTop: 32,
     paddingBottom: 24,
   },
+
   iconCircle: {
     width: 124,
     height: 124,
@@ -212,10 +312,12 @@ const styles = StyleSheet.create({
     marginBottom: 24,
     elevation: 5,
   },
+
   emailImage: {
     width: 100,
     height: 100,
   },
+
   title: {
     color: COLORS.ink,
     fontSize: 28,
@@ -223,12 +325,14 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 12,
   },
+
   description: {
     color: COLORS.inkSoft,
     fontSize: 14,
     lineHeight: 22,
     textAlign: "center",
   },
+
   email: {
     color: COLORS.ink,
     fontSize: 15,
@@ -237,6 +341,7 @@ const styles = StyleSheet.create({
     marginTop: 7,
     marginBottom: 30,
   },
+
   label: {
     color: COLORS.ink,
     fontSize: 14,
@@ -244,6 +349,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     marginLeft: 5,
   },
+
   otpContainer: {
     minHeight: 68,
     borderRadius: 17,
@@ -253,6 +359,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     elevation: 2,
   },
+
   otpInput: {
     color: COLORS.ink,
     fontSize: 29,
@@ -261,21 +368,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     paddingVertical: 12,
   },
+
   resendButton: {
     alignSelf: "center",
     padding: 12,
     marginTop: 12,
     marginBottom: 22,
   },
+
   resendText: {
     color: COLORS.muted,
     fontSize: 13,
   },
+
   resendHighlight: {
     color: COLORS.ink,
     fontWeight: "900",
     textDecorationLine: "underline",
   },
+
   verifyButton: {
     minHeight: 60,
     borderRadius: 19,
@@ -289,6 +400,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     elevation: 5,
   },
+
+  disabledButton: {
+    opacity: 0.6,
+  },
+
   verifyButtonText: {
     color: COLORS.ink,
     fontSize: 17,

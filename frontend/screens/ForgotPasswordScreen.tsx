@@ -1,3 +1,4 @@
+
 import React, { useState } from "react";
 
 import {
@@ -31,7 +32,7 @@ const COLORS = {
 
 type ForgotPasswordScreenProps = {
   onBack?: () => void;
-  onSubmit?: (email: string) => void;
+  onSubmit?: (email: string) => Promise<void>;
 };
 
 const ForgotPasswordScreen = ({
@@ -39,9 +40,12 @@ const ForgotPasswordScreen = ({
   onSubmit,
 }: ForgotPasswordScreenProps) => {
   const [email, setEmail] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleSendResetLink = () => {
-    const trimmedEmail = email.trim();
+  const handleSendResetLink = async () => {
+    if (loading) return;
+
+    const trimmedEmail = email.trim().toLowerCase();
 
     if (!trimmedEmail) {
       Alert.alert(
@@ -61,7 +65,30 @@ const ForgotPasswordScreen = ({
       return;
     }
 
-    onSubmit?.(trimmedEmail);
+    if (!onSubmit) {
+      Alert.alert(
+        "Service Not Connected",
+        "Password reset service is not connected."
+      );
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      await onSubmit(trimmedEmail);
+
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Unable to send OTP. Please try again.";
+
+      Alert.alert("OTP Sending Failed", message);
+
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -85,6 +112,7 @@ const ForgotPasswordScreen = ({
               style={styles.backButton}
               onPress={onBack}
               activeOpacity={0.8}
+              disabled={loading}
             >
               <Ionicons
                 name="arrow-back"
@@ -152,7 +180,11 @@ const ForgotPasswordScreen = ({
 
               {/* RESET BUTTON */}
               <CustomButton
-                title="Send Reset Link"
+                title={
+                  loading
+                    ? "Sending OTP..."
+                    : "Send Reset Link"
+                }
                 onPress={handleSendResetLink}
                 gradientColors={["#FDE047", "#EAB308"]}
                 rightElement={
@@ -173,7 +205,10 @@ const ForgotPasswordScreen = ({
                   Remember your password?{" "}
                 </Text>
 
-                <TouchableOpacity onPress={onBack}>
+                <TouchableOpacity
+                  onPress={onBack}
+                  disabled={loading}
+                >
                   <Text style={styles.loginText}>
                     Login
                   </Text>

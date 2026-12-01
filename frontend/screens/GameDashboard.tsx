@@ -114,6 +114,13 @@ export default function GameDashboard({
   const [isLoadingProgress, setIsLoadingProgress] = useState(true);
   const [isLoadingStatistics, setIsLoadingStatistics] = useState(true);
 
+  // Handle image loading errors
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
+
+  useEffect(() => {
+    setImageLoadFailed(false);
+  }, [profileImage]);
+
   // ==========================================
   // LOAD BACKEND DATA
   // ==========================================
@@ -128,9 +135,6 @@ export default function GameDashboard({
 
         const result = await getDashboardProgress();
 
-        // The dashboard API may return either a level array directly
-        // or an object containing the levels in its `progress` property.
-        // Normalize both response formats before updating the state.
         const levelData: GameLevel[] = Array.isArray(result)
           ? result
           : Array.isArray(
@@ -243,6 +247,13 @@ export default function GameDashboard({
   };
 
   // ==========================================
+  // PROFILE IMAGE
+  // ==========================================
+
+  const hasProfileImage =
+    !!profileImage?.trim() && !imageLoadFailed;
+
+  // ==========================================
   // UI
   // ==========================================
 
@@ -309,15 +320,24 @@ export default function GameDashboard({
             </Text>
           </View>
 
-          <Image
-            source={
-              profileImage
-                ? { uri: profileImage }
-                : require("../assets/images/avatar_abi.png")
-            }
-            style={styles.welcomeAvatar}
-            resizeMode="cover"
-          />
+          {/* CURRENT USER PROFILE IMAGE OR DEFAULT AVATAR */}
+          {hasProfileImage ? (
+            <Image
+              key={profileImage}
+              source={{ uri: profileImage! }}
+              style={styles.welcomeAvatar}
+              resizeMode="cover"
+              onError={() => setImageLoadFailed(true)}
+            />
+          ) : (
+            <View style={styles.defaultAvatar}>
+              <Ionicons
+                name="person"
+                size={70}
+                color={COLORS.dashboardInk}
+              />
+            </View>
+          )}
         </View>
 
         {/* DAILY TARGET */}
@@ -605,6 +625,16 @@ const styles = StyleSheet.create({
     width: 126,
     height: 126,
     borderRadius: 63,
+    marginTop: 0,
+  },
+
+  defaultAvatar: {
+    width: 90,
+    height: 90,
+    borderRadius: 63,
+    backgroundColor: "#e7da8c",
+    alignItems: "center",
+    justifyContent: "center",
     marginTop: 0,
   },
 

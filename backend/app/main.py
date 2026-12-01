@@ -20,20 +20,20 @@ from app.routes.game_result import router as game_result_router
 from app.database.connection import engine
 
 
-# ==================================================
-# 🎨 MINDORA COLOURFUL LOGGING CONFIGURATION
-# ==================================================
+# ==========================================
+# MINDORA COLOURFUL LOGGING
+# ==========================================
 
 class ColorFormatter(logging.Formatter):
 
     RESET = "\033[0m"
 
     COLORS = {
-        "DEBUG": "\033[96m",       # Cyan
-        "INFO": "\033[92m",        # Green
-        "WARNING": "\033[93m",     # Yellow
-        "ERROR": "\033[91m",       # Red
-        "CRITICAL": "\033[1;31m",  # Bold Red
+        "DEBUG": "\033[96m",
+        "INFO": "\033[92m",
+        "WARNING": "\033[93m",
+        "ERROR": "\033[91m",
+        "CRITICAL": "\033[1;31m",
     }
 
     EMOJIS = {
@@ -61,7 +61,6 @@ class ColorFormatter(logging.Formatter):
 
 
 logger = logging.getLogger("mindora")
-
 logger.setLevel(logging.INFO)
 logger.handlers.clear()
 
@@ -72,9 +71,9 @@ logger.addHandler(console_handler)
 logger.propagate = False
 
 
-# ==================================================
-# 🚀 FASTAPI APPLICATION
-# ==================================================
+# ==========================================
+# FASTAPI APPLICATION
+# ==========================================
 
 app = FastAPI(
     title="Mindora API",
@@ -85,14 +84,21 @@ app = FastAPI(
 )
 
 
-# ==================================================
-# 🖼️ PROFILE IMAGE STORAGE
-# ==================================================
+# ==========================================
+# PROFILE IMAGE STORAGE
+# ==========================================
+
+# main.py is located in backend/app/
+# Images are stored in backend/uploads/
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
 UPLOAD_DIR = BASE_DIR / "uploads"
 
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+UPLOAD_DIR.mkdir(
+    parents=True,
+    exist_ok=True
+)
 
 app.mount(
     "/uploads",
@@ -101,9 +107,9 @@ app.mount(
 )
 
 
-# ==================================================
-# 📌 REGISTER ALL API ROUTES
-# ==================================================
+# ==========================================
+# REGISTER API ROUTERS
+# ==========================================
 
 app.include_router(auth_router)
 app.include_router(progress_router)
@@ -112,9 +118,9 @@ app.include_router(leaderboard_router)
 app.include_router(game_result_router)
 
 
-# ==================================================
-# 🌐 CORS CONFIGURATION
-# ==================================================
+# ==========================================
+# CORS CONFIGURATION
+# ==========================================
 
 app.add_middleware(
     CORSMiddleware,
@@ -125,9 +131,9 @@ app.add_middleware(
 )
 
 
-# ==================================================
-# 📥 GLOBAL API REQUEST & RESPONSE LOGGING
-# ==================================================
+# ==========================================
+# GLOBAL API REQUEST LOGGING
+# ==========================================
 
 @app.middleware("http")
 async def log_all_api_requests(request: Request, call_next):
@@ -137,7 +143,6 @@ async def log_all_api_requests(request: Request, call_next):
     method = request.method
     path = request.url.path
 
-    # Ignore Swagger and Redoc documentation requests
     if (
         path.startswith("/docs")
         or path.startswith("/openapi.json")
@@ -145,7 +150,6 @@ async def log_all_api_requests(request: Request, call_next):
     ):
         return await call_next(request)
 
-    # Space before each API request
     print(flush=True)
 
     logger.info(
@@ -153,37 +157,29 @@ async def log_all_api_requests(request: Request, call_next):
     )
 
     try:
-
         response = await call_next(request)
 
         duration = round(
             (time.perf_counter() - start_time) * 1000, 2
         )
 
-        status = response.status_code
+        response_status = response.status_code
 
-        # Successful response
-        if 200 <= status < 400:
-
+        if 200 <= response_status < 400:
             logger.info(
-                f"📤 RESPONSE | {status} | {path} | {duration} ms"
+                f"📤 RESPONSE | {response_status} | {path} | {duration} ms"
             )
 
-        # Client error
-        elif 400 <= status < 500:
-
+        elif 400 <= response_status < 500:
             logger.warning(
-                f"⚠️ RESPONSE | {status} | {path} | {duration} ms"
+                f"⚠️ RESPONSE | {response_status} | {path} | {duration} ms"
             )
 
-        # Server error
         else:
-
             logger.error(
-                f"❌ RESPONSE | {status} | {path} | {duration} ms"
+                f"❌ RESPONSE | {response_status} | {path} | {duration} ms"
             )
 
-        # Space after each API response
         print(flush=True)
 
         return response
@@ -195,25 +191,22 @@ async def log_all_api_requests(request: Request, call_next):
         )
 
         print(flush=True)
-
         raise
 
 
-# ==================================================
-# 🚀 STARTUP INFORMATION
-# ==================================================
+# ==========================================
+# STARTUP INFORMATION
+# ==========================================
 
 @app.on_event("startup")
 def show_api_urls():
 
     try:
-
         hostname = socket.gethostname()
-        local_ip = socket.gethostbyname(hostname)
 
         logger.info("")
         logger.info("=" * 65)
-        logger.info("       🚀 MINDORA BACKEND STARTED SUCCESSFULLY")
+        logger.info("       MINDORA BACKEND STARTED SUCCESSFULLY")
         logger.info("=" * 65)
 
         logger.info("")
@@ -221,15 +214,15 @@ def show_api_urls():
         logger.info("   http://127.0.0.1:8000/docs")
 
         logger.info("")
-        logger.info("📱 Mobile Docs (Same Wi-Fi):")
-        logger.info(f"   http://{local_ip}:8000/docs")
+        logger.info("📱 Mobile Docs:")
+        logger.info("   Use your laptop Wi-Fi IPv4 address on port 8000")
 
         logger.info("")
-        logger.info("🖼️  Profile Images:")
-        logger.info(f"   http://{local_ip}:8000/uploads/")
+        logger.info("🖼️ Profile Images:")
+        logger.info("   http://YOUR_LAPTOP_IP:8000/uploads/")
 
         logger.info("")
-        logger.info("❤️  Health Check:")
+        logger.info("❤️ Health Check:")
         logger.info("   http://127.0.0.1:8000/api/health")
 
         logger.info("")
@@ -237,43 +230,41 @@ def show_api_urls():
         logger.info("   http://127.0.0.1:8000/redoc")
 
         logger.info("")
-        logger.info("🗄️  PostgreSQL Database: Ready for requests")
+        logger.info("🗄️ PostgreSQL Database: Ready for requests")
+
+        logger.info("")
+        logger.info(f"🖥️ Hostname: {hostname}")
+        logger.info(f"📁 Upload Directory: {UPLOAD_DIR}")
 
         logger.info("")
         logger.info("=" * 65)
-        logger.info("       🎮 MINDORA API SERVER IS READY")
+        logger.info("       MINDORA API SERVER IS READY")
         logger.info("=" * 65)
         logger.info("")
 
     except Exception:
 
         logger.exception(
-            "❌ Could not display API URLs"
+            "Could not display API startup information"
         )
 
 
-# ==============================================
-# 🏠 HOME ROUTE
-
+# ==========================================
+# HOME ROUTE
+# ==========================================
 
 @app.get("/", include_in_schema=False)
 def home():
 
-    logger.info("🏠 Home page requested")
-
     return RedirectResponse(url="/docs")
 
 
-# ==================================================
-# ❤️ HEALTH CHECK API
-# ==================================================
+# ==========================================
+# HEALTH CHECK API
+# ==========================================
 
 @app.get("/api/health", tags=["Health"])
 def health_check():
-
-    logger.info(
-        "❤️ Mindora health check successful"
-    )
 
     return {
         "success": True,
@@ -281,9 +272,9 @@ def health_check():
     }
 
 
-# ==================================================
-# 🗄️ DATABASE CONNECTION TEST
-# ==================================================
+# ==========================================
+# DATABASE CONNECTION TEST
+# ==========================================
 
 @app.get("/api/database-test", tags=["Database"])
 def database_test():
@@ -294,7 +285,7 @@ def database_test():
             connection.execute(text("SELECT 1"))
 
         logger.info(
-            "🗄️ PostgreSQL database connected successfully"
+            "PostgreSQL database connected successfully"
         )
 
         return {
@@ -305,7 +296,7 @@ def database_test():
     except Exception:
 
         logger.exception(
-            "❌ PostgreSQL database connection failed"
+            "PostgreSQL database connection failed"
         )
 
         return {

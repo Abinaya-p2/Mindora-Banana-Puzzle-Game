@@ -31,22 +31,21 @@ router = APIRouter(
 )
 
 
-# =========================
+# ==========================================
 # PROFILE UPDATE REQUEST
-# =========================
+# ==========================================
 
 class UpdateProfileRequest(BaseModel):
-    username: str = Field(
-        ...,
-        min_length=3,
-        max_length=100
-    )
+    username: str = Field(..., min_length=3, max_length=100)
     email: EmailStr
 
 
-# =========================
+# ==========================================
 # IMAGE UPLOAD SETTINGS
-# =========================
+# ==========================================
+
+# auth.py location: backend/app/routes/auth.py
+# Shared upload folder: backend/uploads
 
 UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads"
 
@@ -59,9 +58,62 @@ ALLOWED_IMAGE_TYPES = {
 MAX_IMAGE_SIZE = 5 * 1024 * 1024  # 5 MB
 
 
-# =========================
+# ==========================================
+# HELPER: SAVE PROFILE IMAGE
+# ==========================================
+
+async def save_profile_image(
+    profile_image: UploadFile
+) -> tuple[str, Path]:
+
+    extension = ALLOWED_IMAGE_TYPES.get(
+        profile_image.content_type
+    )
+
+    if not extension:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only JPG, PNG and WEBP images are allowed."
+        )
+
+    image_data = await profile_image.read(
+        MAX_IMAGE_SIZE + 1
+    )
+
+    if not image_data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded image is empty."
+        )
+
+    if len(image_data) > MAX_IMAGE_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Profile image must be smaller than 5 MB."
+        )
+
+    UPLOAD_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    filename = f"{uuid4().hex}{extension}"
+    image_path = UPLOAD_DIR / filename
+
+    try:
+        image_path.write_bytes(image_data)
+    except OSError:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to save profile image."
+        )
+
+    return f"/uploads/{filename}", image_path
+
+
+# ==========================================
 # REGISTER API
-# =========================
+# ==========================================
 
 @router.post(
     "/register",
@@ -84,8 +136,8 @@ async def register_user(
 
     if existing_username:
         raise HTTPException(
-            status_code=400,
-            detail="Username already exists"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Username already exists."
         )
 
     existing_email = db.query(User).filter(
@@ -94,47 +146,17 @@ async def register_user(
 
     if existing_email:
         raise HTTPException(
-            status_code=400,
-            detail="Email already exists"
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email already exists."
         )
 
-    saved_image_path = None
     image_url = None
+    saved_image_path = None
 
     if profile_image and profile_image.filename:
-        extension = ALLOWED_IMAGE_TYPES.get(
-            profile_image.content_type
+        image_url, saved_image_path = await save_profile_image(
+            profile_image
         )
-
-        if not extension:
-            raise HTTPException(
-                status_code=400,
-                detail="Only JPG, PNG and WEBP images are allowed."
-            )
-
-        image_data = await profile_image.read(
-            MAX_IMAGE_SIZE + 1
-        )
-
-        if len(image_data) > MAX_IMAGE_SIZE:
-            raise HTTPException(
-                status_code=400,
-                detail="Profile image must be smaller than 5 MB."
-            )
-
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-        filename = f"{uuid4().hex}{extension}"
-        saved_image_path = UPLOAD_DIR / filename
-        image_url = f"/uploads/{filename}"
-
-        try:
-            saved_image_path.write_bytes(image_data)
-        except OSError:
-            raise HTTPException(
-                status_code=500,
-                detail="Unable to save profile image."
-            )
 
     new_user = User(
         username=clean_username,
@@ -155,16 +177,16 @@ async def register_user(
             saved_image_path.unlink()
 
         raise HTTPException(
-            status_code=500,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to register user."
         )
 
     return new_user
 
 
-# =========================
-# LOGIN API WITH JWT
-# =========================
+# ==========================================
+# LOGIN API
+# ==========================================
 
 @router.post(
     "/login",
@@ -184,7 +206,7 @@ def login_user(
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password"
+            detail="Invalid email or password."
         )
 
     password_valid = verify_password(
@@ -195,7 +217,7 @@ def login_user(
     if not password_valid:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password"
+            detail="Invalid email or password."
         )
 
     access_token = create_access_token(
@@ -209,9 +231,9 @@ def login_user(
     }
 
 
-# =========================
+# ==========================================
 # GET CURRENT USER PROFILE
-# =========================
+# ==========================================
 
 @router.get(
     "/me",
@@ -223,9 +245,9 @@ def get_my_profile(
     return current_user
 
 
-# =========================
+# ==========================================
 # UPDATE CURRENT USER PROFILE
-# =========================
+# ==========================================
 
 @router.patch(
     "/me",
@@ -240,13 +262,6 @@ def update_my_profile(
     clean_username = profile_data.username.strip()
     clean_email = str(profile_data.email).lower().strip()
 
-    if len(clean_username) < 3:
-        raise HTTPException(
-            status_code=400,
-            detail="Username must contain at least 3 characters."
-        )
-
-    # Check whether another user already uses this username
     existing_username = db.query(User).filter(
         User.username == clean_username,
         User.user_id != current_user.user_id
@@ -254,11 +269,10 @@ def update_my_profile(
 
     if existing_username:
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail="Username already exists."
         )
 
-    # Check whether another user already uses this email
     existing_email = db.query(User).filter(
         User.email == clean_email,
         User.user_id != current_user.user_id
@@ -266,7 +280,7 @@ def update_my_profile(
 
     if existing_email:
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email already exists."
         )
 
@@ -281,8 +295,60 @@ def update_my_profile(
         db.rollback()
 
         raise HTTPException(
-            status_code=500,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Unable to update profile."
         )
+
+    return current_user
+
+
+# ==========================================
+# UPLOAD PROFILE IMAGE
+# ==========================================
+
+@router.post(
+    "/me/profile-image",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK
+)
+async def upload_profile_image(
+    profile_image: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    image_url, saved_image_path = await save_profile_image(
+        profile_image
+    )
+
+    old_image_url = current_user.profile_image
+
+    try:
+        current_user.profile_image = image_url
+
+        db.commit()
+        db.refresh(current_user)
+
+    except Exception:
+        db.rollback()
+
+        if saved_image_path.exists():
+            saved_image_path.unlink()
+
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to update profile image."
+        )
+
+    # Delete previous image only after successful database update
+    if old_image_url and old_image_url.startswith("/uploads/"):
+        old_filename = old_image_url.rsplit("/", 1)[-1]
+        old_image_path = UPLOAD_DIR / old_filename
+
+        # Prevent deleting files outside the upload directory
+        if old_image_path.parent == UPLOAD_DIR and old_image_path.is_file():
+            try:
+                old_image_path.unlink()
+            except OSError:
+                pass
 
     return current_user

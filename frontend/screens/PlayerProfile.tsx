@@ -1,4 +1,3 @@
-
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -18,11 +17,13 @@ import {
   TextInput,
   KeyboardAvoidingView,
 } from 'react-native';
+
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+
 import {
   getProfileImageUrl,
   getGameProgressDashboard,
@@ -30,6 +31,7 @@ import {
   type GameProgress,
   type GameStatistics,
 } from '../services/api';
+
 import { NavigationTab } from '../navigation/navigation';
 import { useAuth } from '../context/AuthContext';
 
@@ -54,10 +56,10 @@ const COLORS = {
   white: '#FFFFFF',
 };
 
-const USER = {
-  name: 'Player',
-  email: '',
-  avatar: require('../assets/images/avatar_abi.png') as ImageSourcePropType,
+type ProfileUser = {
+  name: string;
+  email: string;
+  avatar: ImageSourcePropType | null;
 };
 
 const NAV = [
@@ -67,7 +69,10 @@ const NAV = [
   { tab: NavigationTab.PROFILE, label: 'Profile', image: require('../assets/images/nav_profile.png') },
 ] as const;
 
-// Animated decorative icons
+// ======================================
+// ANIMATED DECORATIVE ICON
+// ======================================
+
 const AnimatedIcon = ({
   source,
   style,
@@ -98,6 +103,7 @@ const AnimatedIcon = ({
     );
 
     animation.start();
+
     return () => animation.stop();
   }, [duration, floatValue]);
 
@@ -128,7 +134,10 @@ const AnimatedIcon = ({
   );
 };
 
-// Metric card component
+// ======================================
+// METRIC CARD
+// ======================================
+
 const MetricCard = ({
   label,
   icon,
@@ -151,21 +160,36 @@ const MetricCard = ({
   </View>
 );
 
-export default function ProfileScreen({ navigation }: Props) {
-  const { user: authUser, updateProfile, logout } = useAuth();
+// ======================================
+// PROFILE SCREEN
+// ======================================
 
-  const [user, setUser] = useState(USER);
+export default function ProfileScreen({ navigation }: Props) {
+  const {
+    user: authUser,
+    refreshUser,
+    updateProfile,
+    updateProfileImage,
+    logout,
+  } = useAuth();
+
+  const [user, setUser] = useState<ProfileUser>({
+    name: 'Player',
+    email: '',
+    avatar: null,
+  });
+
   const [savingProfile, setSavingProfile] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
   const [editVisible, setEditVisible] = useState(false);
-  const [editName, setEditName] = useState(USER.name);
-  const [editEmail, setEditEmail] = useState(USER.email);
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
 
   const [progress, setProgress] = useState<GameProgress[]>([]);
   const [progressLoading, setProgressLoading] = useState(true);
   const [currentLevel, setCurrentLevel] = useState(1);
   const [playerTitle, setPlayerTitle] = useState('Beginner');
 
-  // Game statistics state
   const [gameStats, setGameStats] = useState<GameStatistics>({
     total_score: 0,
     personal_best: 0,
@@ -177,25 +201,38 @@ export default function ProfileScreen({ navigation }: Props) {
   const [statsLoading, setStatsLoading] = useState(true);
 
   const insets = useSafeAreaInsets();
+  const avatarScale = useRef(new Animated.Value(0.75)).current;
 
-  // Keep this screen synchronized with the global authenticated user.
+  // ======================================
+  // SYNC WITH AUTH CONTEXT
+  // ======================================
+
   useEffect(() => {
-    if (!authUser) return;
+    if (!authUser) {
+      setUser({
+        name: 'Player',
+        email: '',
+        avatar: null,
+      });
+      return;
+    }
 
     const remoteAvatar = getProfileImageUrl(authUser.profile_image);
 
-    setUser((previous) => ({
-      ...previous,
+    setUser({
       name: authUser.username || 'Player',
       email: authUser.email || '',
-      ...(remoteAvatar ? { avatar: { uri: remoteAvatar } } : {}),
-    }));
+      avatar: remoteAvatar ? { uri: remoteAvatar } : null,
+    });
 
     setEditName(authUser.username || '');
     setEditEmail(authUser.email || '');
   }, [authUser]);
 
-  // Calculate progression from backend progress data
+  // ======================================
+  // PROGRESSION
+  // ======================================
+
   const completedLevels = progress.filter(
     (item) => item.is_completed
   ).length;
@@ -209,7 +246,9 @@ export default function ProfileScreen({ navigation }: Props) {
   const progressionText = `${completedLevels} / ${totalLevels} Levels`;
   const progressionStatus = `${unlockedLevels} Unlocked`;
 
-  const avatarScale = useRef(new Animated.Value(0.75)).current;
+  // ======================================
+  // AVATAR ANIMATION
+  // ======================================
 
   useEffect(() => {
     Animated.spring(avatarScale, {
@@ -220,19 +259,23 @@ export default function ProfileScreen({ navigation }: Props) {
     }).start();
   }, [avatarScale]);
 
-  // Load profile and game statistics whenever Profile screen is focused
+  // ======================================
+  // LOAD PROFILE AND GAME DATA
+  // ======================================
+
   useFocusEffect(
     useCallback(() => {
       let isActive = true;
 
-
-      // Load level progress
       const loadProgress = async () => {
         try {
           const data = await getGameProgressDashboard();
 
           if (isActive) {
-            setProgress(Array.isArray(data.progress) ? data.progress : []);
+            setProgress(
+              Array.isArray(data.progress) ? data.progress : []
+            );
+
             setCurrentLevel(Number(data.current_level) || 1);
             setPlayerTitle(data.player_title || 'Beginner');
           }
@@ -251,7 +294,6 @@ export default function ProfileScreen({ navigation }: Props) {
         }
       };
 
-      // Load game statistics
       const loadGameStatistics = async () => {
         try {
           const data = await getGameStatistics();
@@ -287,16 +329,23 @@ export default function ProfileScreen({ navigation }: Props) {
       setProgressLoading(true);
       setStatsLoading(true);
 
+      refreshUser().catch((error) => {
+        console.log('Unable to refresh current profile:', error);
+      });
+
       loadProgress();
       loadGameStatistics();
 
       return () => {
         isActive = false;
       };
-    }, [])
+    }, [refreshUser])
   );
 
-  // Change profile avatar
+  // ======================================
+  // CHANGE PROFILE AVATAR
+  // ======================================
+
   const changeAvatar = async () => {
     try {
       const permission =
@@ -317,28 +366,63 @@ export default function ProfileScreen({ navigation }: Props) {
         quality: 0.85,
       });
 
-      if (!result.canceled && result.assets.length > 0) {
-        setUser((current) => ({
-          ...current,
-          avatar: { uri: result.assets[0].uri },
-        }));
+      if (result.canceled || result.assets.length === 0) {
+        return;
       }
-    } catch (error) {
+
+      const selectedImage = result.assets[0];
+
+      if (!selectedImage.uri) {
+        Alert.alert('Error', 'Unable to read the selected image.');
+        return;
+      }
+
+      setSavingAvatar(true);
+
+      console.log('Selected profile image:', {
+        uri: selectedImage.uri,
+        fileName: selectedImage.fileName,
+        mimeType: selectedImage.mimeType,
+      });
+
+      // Send the actual selected image details to AuthContext.
+      await updateProfileImage({
+        uri: selectedImage.uri,
+        fileName: selectedImage.fileName,
+        mimeType: selectedImage.mimeType,
+      });
+
       Alert.alert(
-        'Unable to open gallery',
-        'Please try again.'
+        'Profile Updated',
+        'Your profile picture has been updated successfully.'
       );
+    } catch (error: any) {
+      console.error('Profile image upload failed:', error);
+
+      Alert.alert(
+        'Upload Failed',
+        error?.message ||
+          'Unable to upload your profile picture. Please try again.'
+      );
+    } finally {
+      setSavingAvatar(false);
     }
   };
 
-  // Open edit profile modal
+  // ======================================
+  // OPEN EDIT PROFILE
+  // ======================================
+
   const openEditProfile = () => {
     setEditName(user.name);
     setEditEmail(user.email);
     setEditVisible(true);
   };
 
-  // Save profile details to the backend and update global AuthContext.
+  // ======================================
+  // SAVE PROFILE DETAILS
+  // ======================================
+
   const saveProfile = async () => {
     const cleanName = editName.trim();
     const cleanEmail = editEmail.trim().toLowerCase();
@@ -352,15 +436,22 @@ export default function ProfileScreen({ navigation }: Props) {
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
     if (!emailRegex.test(cleanEmail)) {
-      Alert.alert('Invalid Email', 'Please enter a valid email address.');
+      Alert.alert(
+        'Invalid Email',
+        'Please enter a valid email address.'
+      );
       return;
     }
 
     try {
       setSavingProfile(true);
+
       await updateProfile(cleanName, cleanEmail);
+
       setEditVisible(false);
+
       Alert.alert(
         'Profile Updated',
         'Your profile details have been updated successfully.'
@@ -368,14 +459,18 @@ export default function ProfileScreen({ navigation }: Props) {
     } catch (error: any) {
       Alert.alert(
         'Update Failed',
-        error?.message || 'Unable to update your profile. Please try again.'
+        error?.message ||
+          'Unable to update your profile. Please try again.'
       );
     } finally {
       setSavingProfile(false);
     }
   };
 
-  // Bottom navigation
+  // ======================================
+  // BOTTOM NAVIGATION
+  // ======================================
+
   const handleTabPress = (tab: NavigationTab) => {
     switch (tab) {
       case NavigationTab.HOME:
@@ -399,7 +494,10 @@ export default function ProfileScreen({ navigation }: Props) {
     }
   };
 
-  // Logout
+  // ======================================
+  // LOGOUT
+  // ======================================
+
   const handleLogout = () => {
     Alert.alert(
       'Log out?',
@@ -412,18 +510,26 @@ export default function ProfileScreen({ navigation }: Props) {
           onPress: async () => {
             try {
               await logout();
+
               navigation?.reset?.({
                 index: 0,
                 routes: [{ name: 'Login' }],
               });
             } catch (error) {
-              Alert.alert('Logout Failed', 'Please try again.');
+              Alert.alert(
+                'Logout Failed',
+                'Please try again.'
+              );
             }
           },
         },
       ]
     );
   };
+
+  // ======================================
+  // UI
+  // ======================================
 
   return (
     <ImageBackground
@@ -465,11 +571,26 @@ export default function ProfileScreen({ navigation }: Props) {
           onPress={() => navigation?.navigate?.('Profile')}
           activeOpacity={0.8}
         >
-          <Image
-            source={user.avatar || require('../assets/images/avatar_abi.png')}
-            style={styles.headerAvatarImage}
-            resizeMode="cover"
-          />
+          {user.avatar ? (
+            <Image
+              source={user.avatar}
+              style={styles.headerAvatarImage}
+              resizeMode="cover"
+              onError={() => {
+                console.log('Header profile image failed to load');
+                setUser((current) => ({
+                  ...current,
+                  avatar: null,
+                }));
+              }}
+            />
+          ) : (
+            <Ionicons
+              name="person-circle"
+              size={46}
+              color="#8A8A8A"
+            />
+          )}
         </TouchableOpacity>
       </View>
 
@@ -487,21 +608,44 @@ export default function ProfileScreen({ navigation }: Props) {
               <Animated.View
                 style={{ transform: [{ scale: avatarScale }] }}
               >
-                <Image
-                  source={user.avatar || require('../assets/images/avatar_abi.png')}
-                  style={styles.avatar}
-                  resizeMode="cover"
-                />
+                {user.avatar ? (
+                  <Image
+                    source={user.avatar}
+                    style={styles.avatar}
+                    resizeMode="cover"
+                    onError={() => {
+                      console.log('Main profile image failed to load');
+                      setUser((current) => ({
+                        ...current,
+                        avatar: null,
+                      }));
+                    }}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.avatar,
+                      styles.avatarFallback,
+                    ]}
+                  >
+                    <Ionicons
+                      name="person"
+                      size={42}
+                      color={COLORS.brown}
+                    />
+                  </View>
+                )}
               </Animated.View>
 
               <TouchableOpacity
                 style={styles.changeAvatarButton}
                 onPress={changeAvatar}
+                disabled={savingAvatar}
                 activeOpacity={0.85}
                 accessibilityLabel="Change profile picture"
               >
                 <Ionicons
-                  name="add"
+                  name={savingAvatar ? 'hourglass' : 'add'}
                   size={20}
                   color={COLORS.white}
                 />
@@ -560,7 +704,7 @@ export default function ProfileScreen({ navigation }: Props) {
         </View>
 
         <View style={styles.metricsGrid}>
-          {/* Total Score */}
+          {/* TOTAL SCORE */}
           <MetricCard
             label="Total Score"
             iconBg="#F9D95C"
@@ -577,7 +721,7 @@ export default function ProfileScreen({ navigation }: Props) {
             </Text>
           </MetricCard>
 
-          {/* Personal Best */}
+          {/* PERSONAL BEST */}
           <MetricCard
             label="Personal Best"
             iconBg="#33BFFF"
@@ -594,7 +738,7 @@ export default function ProfileScreen({ navigation }: Props) {
             </Text>
           </MetricCard>
 
-          {/* Progression */}
+          {/* PROGRESSION */}
           <MetricCard
             label="Progression"
             iconBg="#F9D95C"
@@ -614,7 +758,7 @@ export default function ProfileScreen({ navigation }: Props) {
             </Text>
           </MetricCard>
 
-          {/* Win Rate */}
+          {/* WIN RATE */}
           <MetricCard
             label="Win Rate"
             iconBg="#F9D95C"
@@ -762,6 +906,10 @@ export default function ProfileScreen({ navigation }: Props) {
   );
 }
 
+// ======================================
+// SHADOW
+// ======================================
+
 const shadow = {
   shadowColor: '#000',
   shadowOffset: { width: 0, height: 3 },
@@ -770,13 +918,17 @@ const shadow = {
   elevation: 4,
 } as const;
 
+// ======================================
+// STYLES
+// ======================================
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#FFF4C2',
   },
 
-  /* HEADER */
+  // HEADER
   header: {
     height: 65,
     backgroundColor: COLORS.bar,
@@ -838,7 +990,7 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
 
-  /* PROFILE CARD */
+  // PROFILE CARD
   profileCard: {
     borderRadius: 20,
     borderWidth: 1.5,
@@ -982,7 +1134,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
 
-  /* SECTION HEADERS */
+  // SECTION HEADERS
   sectionHead: {
     marginTop: 34,
     marginBottom: 14,
@@ -1010,7 +1162,7 @@ const styles = StyleSheet.create({
     color: COLORS.brown,
   },
 
-  /* METRICS */
+  // METRICS
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1106,7 +1258,7 @@ const styles = StyleSheet.create({
     color: COLORS.teal,
   },
 
-  /* LOGOUT */
+  // LOGOUT
   logoutBtn: {
     alignSelf: 'center',
     marginTop: 22,
@@ -1127,7 +1279,7 @@ const styles = StyleSheet.create({
     color: COLORS.logoutText,
   },
 
-  /* BOTTOM NAVIGATION */
+  // BOTTOM NAVIGATION
   bottomNav: {
     minHeight: 78,
     backgroundColor: '#FFE99B',
@@ -1169,7 +1321,7 @@ const styles = StyleSheet.create({
     color: '#62552D',
   },
 
-  /* EDIT PROFILE POPUP */
+  // EDIT PROFILE POPUP
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',

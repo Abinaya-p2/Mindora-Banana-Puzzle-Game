@@ -23,12 +23,12 @@ import {
 
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import * as fileSystem from "expo-file-system/legacy";
 
 import CustomInput from "../components/CustomInput";
 import CustomButton from "../components/CustomButton";
 import { COLORS } from "../styles/commonStyles";
-import * as FileSystem from "expo-file-system/legacy";
+import { File } from "expo-file-system";
+import { fetch as expoFetch } from "expo/fetch";
 import { API_BASE_URL } from "../services/api";
 
 type Props = {
@@ -175,32 +175,23 @@ export default function RegisterScreen({ navigation }: Props) {
     }).start();
   };
 
-  // BACKEND REGISTRATION WITH PROFILE IMAGE
+  // BACKEND REGISTRATION (Expo SDK 57 multipart upload)
   const handleRegister = async () => {
     const cleanUsername = username.trim();
     const cleanEmail = email.trim().toLowerCase();
 
     if (cleanUsername.length < 3) {
-      Alert.alert(
-        "Invalid Username",
-        "Username must contain at least 3 characters."
-      );
+      Alert.alert("Invalid Username", "Username must contain at least 3 characters.");
       return;
     }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      Alert.alert(
-        "Invalid Email",
-        "Please enter a valid email address."
-      );
+      Alert.alert("Invalid Email", "Please enter a valid email address.");
       return;
     }
 
     if (password.length < 8) {
-      Alert.alert(
-        "Invalid Password",
-        "Password must contain at least 8 characters."
-      );
+      Alert.alert("Invalid Password", "Password must contain at least 8 characters.");
       return;
     }
 
@@ -209,98 +200,80 @@ export default function RegisterScreen({ navigation }: Props) {
     try {
       setIsLoading(true);
 
-      // FileSystem uploadAsync creates the multipart request natively.
-      // This avoids React Native FormData file-part compatibility issues.
-      const uploadUrl = `${API_BASE_URL}/api/auth/register`;
+      const formData = new FormData();
+      formData.append("username", cleanUsername);
+      formData.append("email", cleanEmail);
+      formData.append("password", password);
 
-      let response;
-
-      if (profileImage) {
+      if (profileImage?.uri) {
         const mimeType = profileImage.mimeType || "image/jpeg";
+        const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
 
-        if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
-          Alert.alert(
-            "Unsupported Image",
-            "Please select a JPG, PNG, or WEBP image."
-          );
+        if (!allowedTypes.includes(mimeType)) {
+          Alert.alert("Unsupported Image", "Please select a JPG, PNG, or WEBP image.");
           return;
         }
 
-        const extension =
-          mimeType === "image/png"
-            ? "png"
-            : mimeType === "image/webp"
+        const imageFile = new File(profileImage.uri);
+
+        if (!imageFile.exists) {
+          throw new Error("Selected profile image could not be found. Please select it again.");
+        }
+
+        if (imageFile.size > 5 * 1024 * 1024) {
+          Alert.alert("Image Too Large", "Profile image must be smaller than 5 MB.");
+          return;
+        }
+
+        const extension = mimeType === "image/png"
+          ? "png"
+          : mimeType === "image/webp"
             ? "webp"
             : "jpg";
 
-        response = await FileSystem.uploadAsync(
-          uploadUrl,
-          profileImage.uri,
-          {
-            httpMethod: "POST",
-            uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-            fieldName: "profile_image",
-            mimeType,
-            parameters: {
-              username: cleanUsername,
-              email: cleanEmail,
-              password,
-            },
-            headers: {
-              Accept: "application/json",
-            },
-          }
-        );
-      } else {
-        // Registration without a profile image
-        response = await FileSystem.uploadAsync(
-          uploadUrl,
-          "",
-          {
-            httpMethod: "POST",
-            uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-            parameters: {
-              username: cleanUsername,
-              email: cleanEmail,
-              password,
-            },
-            headers: {
-              Accept: "application/json",
-            },
-          }
-        );
+        // Expo File + expo/fetch avoids the unsupported React Native FormDataPart.
+        formData.append("profile_image", imageFile, `profile.${extension}`);
       }
 
-      let result: RegisterResponse & { detail?: string };
+      const response = await expoFetch(`${API_BASE_URL}/api/auth/register`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          // Do not manually set Content-Type; expo/fetch adds the multipart boundary.
+        },
+        body: formData,
+      });
+
+      const responseText = await response.text();
+      let result: RegisterResponse & { detail?: unknown };
 
       try {
-        result = JSON.parse(response.body);
+        result = responseText
+          ? JSON.parse(responseText)
+          : ({} as RegisterResponse & { detail?: unknown });
       } catch {
         throw new Error("The server returned an invalid response.");
       }
 
-      if (response.status < 200 || response.status >= 300) {
-        throw new Error(
-          result.detail || `Registration failed (${response.status}).`
-        );
+      if (!response.ok) {
+        const detail = result.detail;
+        const message = typeof detail === "string"
+          ? detail
+          : detail
+            ? JSON.stringify(detail)
+            : `Registration failed (${response.status}).`;
+        throw new Error(message);
       }
 
       Alert.alert(
         "Registration Successful 🎉",
-        `Welcome to Mindora, ${result.username}!`,
-        [
-          {
-            text: "Continue to Login",
-            onPress: () => navigation?.navigate?.("Login"),
-          },
-        ]
+        `Welcome to Mindora, ${result.username || cleanUsername}!`,
+        [{ text: "Continue to Login", onPress: () => navigation?.navigate?.("Login") }]
       );
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Registration failed. Please try again.";
-
+    } catch (error: unknown) {
+      const message = error instanceof Error
+        ? error.message
+        : "Registration failed. Please try again.";
       Alert.alert("Registration Failed", message);
     } finally {
       setIsLoading(false);
@@ -338,13 +311,18 @@ export default function RegisterScreen({ navigation }: Props) {
 
       <KeyboardAvoidingView
         style={styles.keyboardView}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        // Android needs height adjustment so the keyboard does not cover
+        // the password field and the bottom of the registration form.
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={0}
       >
         <ScrollView
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
           bounces={false}
+          automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
         >
           {/* HEADER CARD */}
           <Animated.View

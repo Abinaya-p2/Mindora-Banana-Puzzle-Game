@@ -29,7 +29,7 @@ import {
   getProfileImageUrl,
   getGameHistory,
   getGameProgressDashboard,
-  type GameResultHistory,
+  type GameResult,
   type GameProgress,
 } from "../services/api";
 
@@ -42,13 +42,19 @@ import historySummaryStyles from "../styles/historySummaryStyles";
 import historyEmptyStyles from "../styles/historyEmptyStyles";
 import historyLevelStyles from "../styles/historyLevelStyles";
 
+// ======================================
 // PROPS
+// ======================================
+
 type Props = {
   navigation?: any;
   onBack?: () => void;
 };
 
+// ======================================
 // BOTTOM NAVIGATION
+// ======================================
+
 const NAV = [
   {
     tab: NavigationTab.HOME,
@@ -72,11 +78,16 @@ const NAV = [
   },
 ] as const;
 
+// ======================================
+// HISTORY SCREEN
+// ======================================
+
 export default function HistoryScreen({
   navigation,
   onBack,
 }: Props) {
-  const [items, setItems] = useState<GameResultHistory[]>([]);
+  const [items, setItems] = useState<GameResult[]>([]);
+
   const [levelProgress, setLevelProgress] = useState<GameProgress[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -85,15 +96,17 @@ export default function HistoryScreen({
   const [username, setUsername] = useState("Player");
   const [email, setEmail] = useState("");
 
-  const [avatar, setAvatar] = useState<any>(
-    require("../assets/images/avatar_abi.png")
-  );
+  // CURRENT LOGGED-IN USER PROFILE IMAGE
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 
   const insets = useSafeAreaInsets();
 
   const iconPulse = useRef(new Animated.Value(1)).current;
 
+  // ======================================
   // ICON ANIMATION
+  // ======================================
+
   useEffect(() => {
     const pulseAnimation = Animated.loop(
       Animated.sequence([
@@ -119,7 +132,10 @@ export default function HistoryScreen({
     };
   }, [iconPulse]);
 
-  // LOAD HISTORY, LEVEL PROGRESS AND USER PROFILE
+  // ======================================
+  // LOAD HISTORY, PROGRESS AND USER PROFILE
+  // ======================================
+
   const loadHistory = useCallback(async () => {
     setLoading(true);
     setProgressLoading(true);
@@ -168,9 +184,12 @@ export default function HistoryScreen({
       setProgressLoading(false);
     }
 
-    // LOAD USER PROFILE
+    // LOAD CURRENT LOGGED-IN USER PROFILE
     try {
       const currentUser = await getCurrentUser();
+
+      console.log("History Current User:", currentUser);
+      console.log("Profile Image Path:", currentUser.profile_image);
 
       setUsername(currentUser.username || "Player");
       setEmail(currentUser.email || "");
@@ -179,26 +198,32 @@ export default function HistoryScreen({
         currentUser.profile_image
       );
 
-      if (imageUrl) {
-        setAvatar({ uri: imageUrl });
-      } else {
-        setAvatar(
-          require("../assets/images/avatar_abi.png")
-        );
-      }
+      console.log("Profile Image URL:", imageUrl);
+
+      setAvatarUrl(imageUrl || null);
     } catch (error) {
       console.log("History User Profile Error:", error);
+
+      setUsername("Player");
+      setEmail("");
+      setAvatarUrl(null);
     }
   }, []);
 
+  // ======================================
   // REFRESH WHEN HISTORY SCREEN OPENS
+  // ======================================
+
   useFocusEffect(
     useCallback(() => {
       loadHistory();
     }, [loadHistory])
   );
 
+  // ======================================
   // BOTTOM NAVIGATION
+  // ======================================
+
   const handleTabPress = (tab: NavigationTab) => {
     switch (tab) {
       case NavigationTab.HOME:
@@ -221,7 +246,10 @@ export default function HistoryScreen({
     }
   };
 
+  // ======================================
   // BACK BUTTON
+  // ======================================
+
   const goBack = () => {
     if (onBack) {
       onBack();
@@ -232,48 +260,72 @@ export default function HistoryScreen({
     }
   };
 
+  // ======================================
   // COMPLETED LEVELS
+  // ======================================
+
   const completedLevels = levelProgress.filter(
     (level) => level.is_completed
   );
 
+  // ======================================
   // TOTAL SCORE
+  // ======================================
+
   const totalScore = completedLevels.reduce(
     (total, level) =>
       total + Number(level.highest_score || 0),
     0
   );
 
+  // ======================================
   // PERSONAL BEST
+  // ======================================
+
   const personalBest = completedLevels.reduce(
     (best, level) =>
       Math.max(best, Number(level.highest_score || 0)),
     0
   );
 
+  // ======================================
   // GAMES PLAYED
+  // ======================================
+
   const gamesPlayed = items.length;
 
+  // ======================================
   // GAMES WON
+  // ======================================
+
   const gamesWon = items.filter(
     (item) => item.is_won === true
   ).length;
 
+  // ======================================
   // BEST SCORE FROM ACTUAL ATTEMPTS
+  // ======================================
+
   const bestAttemptScore = items.reduce(
     (best, item) =>
       Math.max(best, Number(item.score || 0)),
     0
   );
 
+  // ======================================
   // LEVEL ARTWORK
+  // ======================================
+
   const levelArtwork = [
     require("../assets/images/icon_hint.png"),
     require("../assets/images/icon_puzzle.png"),
     require("../assets/images/icon_target.png"),
   ];
 
+  // ======================================
   // FORMAT DATE
+  // ======================================
+
   const formatDate = (dateValue: string) => {
     if (!dateValue) {
       return "Date unavailable";
@@ -288,7 +340,10 @@ export default function HistoryScreen({
     return date.toLocaleString();
   };
 
+  // ======================================
   // UI
+  // ======================================
+
   return (
     <ImageBackground
       source={require("../assets/images/puzzle_yellow_background_5.png")}
@@ -301,6 +356,7 @@ export default function HistoryScreen({
       />
 
       {/* PROFILE HEADER */}
+
       <View style={styles.header}>
         <TouchableOpacity
           style={commonHeaderStyles.backButton}
@@ -335,11 +391,29 @@ export default function HistoryScreen({
           onPress={() => navigation?.navigate?.("Profile")}
           activeOpacity={0.8}
         >
-          <Image
-            source={avatar}
-            style={commonHeaderStyles.avatar}
-            resizeMode="cover"
-          />
+          {/* SHOW CURRENT USER PROFILE IMAGE */}
+
+          {avatarUrl ? (
+            <Image
+              source={{ uri: avatarUrl }}
+              style={commonHeaderStyles.avatar}
+              resizeMode="cover"
+              onError={(error) => {
+                console.log(
+                  "Profile Image Loading Error:",
+                  error.nativeEvent
+                );
+
+                setAvatarUrl(null);
+              }}
+            />
+          ) : (
+            <Ionicons
+              name="person-circle"
+              size={65}
+              color="#8A8A8A"
+            />
+          )}
         </TouchableOpacity>
       </View>
 
@@ -349,6 +423,7 @@ export default function HistoryScreen({
         showsVerticalScrollIndicator={false}
       >
         {/* PAGE TITLE */}
+
         <View style={styles.titleRow}>
           <Animated.Image
             source={require("../assets/images/icon_puzzle.png")}
@@ -373,8 +448,10 @@ export default function HistoryScreen({
         </View>
 
         {/* SUMMARY CARDS */}
+
         <View style={historySummaryStyles.summaryCard}>
           {/* TOTAL SCORE */}
+
           <View style={historySummaryStyles.summaryItem}>
             <View
               style={historySummaryStyles.summaryIconContainer}
@@ -403,6 +480,7 @@ export default function HistoryScreen({
           <View style={historySummaryStyles.summaryDivider} />
 
           {/* PERSONAL BEST */}
+
           <View style={historySummaryStyles.summaryItem}>
             <View
               style={historySummaryStyles.summaryIconContainer}
@@ -431,6 +509,7 @@ export default function HistoryScreen({
           <View style={historySummaryStyles.summaryDivider} />
 
           {/* GAMES PLAYED */}
+
           <View style={historySummaryStyles.summaryItem}>
             <View
               style={historySummaryStyles.summaryIconContainer}
@@ -458,6 +537,7 @@ export default function HistoryScreen({
         </View>
 
         {/* LEVEL PROGRESS SUMMARY */}
+
         <View
           style={{
             backgroundColor: "#f5db87",
@@ -574,6 +654,7 @@ export default function HistoryScreen({
         </View>
 
         {/* GAME ATTEMPTS HISTORY TITLE */}
+
         <View
           style={{
             flexDirection: "row",
@@ -604,6 +685,7 @@ export default function HistoryScreen({
         </View>
 
         {/* GAME HISTORY LOADING */}
+
         {loading ? (
           <View style={historyEmptyStyles.stateContainer}>
             <ActivityIndicator
@@ -617,6 +699,7 @@ export default function HistoryScreen({
           </View>
         ) : items.length === 0 ? (
           /* EMPTY GAME HISTORY */
+
           <View style={historyEmptyStyles.emptyCard}>
             <Animated.Image
               source={require("../assets/images/history_calendar.png")}
@@ -639,6 +722,7 @@ export default function HistoryScreen({
           </View>
         ) : (
           /* GAME HISTORY LIST */
+
           <View style={historyLevelStyles.levelList}>
             {items.map((item, index) => (
               <View
@@ -754,6 +838,7 @@ export default function HistoryScreen({
         )}
 
         {/* GAMES WON INFORMATION */}
+
         {!loading && (
           <View
             style={{
@@ -788,6 +873,7 @@ export default function HistoryScreen({
       </ScrollView>
 
       {/* BOTTOM NAVIGATION */}
+
       <View
         style={[
           styles.bottomNav,

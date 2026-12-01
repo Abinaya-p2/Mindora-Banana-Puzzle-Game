@@ -1,4 +1,3 @@
-
 import React, {
   createContext,
   useContext,
@@ -9,143 +8,155 @@ import React, {
 } from "react";
 
 import {
+  ApiError,
   LoggedInUser,
+  ProfileImageUpload,
   getCurrentUser,
   updateCurrentUser,
+  uploadProfileImage,
   removeToken,
   getToken,
 } from "../services/api";
 
-// ==============================
+// ======================================
 // AUTH CONTEXT TYPE
-// ==============================
+// ======================================
 
 type AuthContextType = {
   user: LoggedInUser | null;
   loading: boolean;
   refreshUser: () => Promise<void>;
-  updateProfile: (
-    username: string,
-    email: string
-  ) => Promise<void>;
+  updateProfile: (username: string, email: string) => Promise<void>;
+  updateProfileImage: (image: ProfileImageUpload) => Promise<void>;
   logout: () => Promise<void>;
 };
 
-// ==============================
-// CREATE AUTH CONTEXT
-// ==============================
-
-const AuthContext = createContext<AuthContextType | undefined>(
-  undefined
-);
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 type AuthProviderProps = {
   children: ReactNode;
 };
 
-// ==============================
+// ======================================
+// ERROR HANDLING
+// ======================================
+
+const isUnauthorizedError = (error: unknown): boolean => {
+  return error instanceof ApiError && error.status === 401;
+};
+
+// ======================================
 // AUTH PROVIDER
-// ==============================
+// ======================================
 
 export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<LoggedInUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // ==============================
-  // LOAD CURRENT USER
-  // ==============================
+  // ======================================
+  // REFRESH USER
+  // ======================================
 
   const refreshUser = useCallback(async () => {
     const token = await getToken();
 
     if (!token) {
       setUser(null);
-      throw new Error("No authentication token found. Please login.");
+      return;
     }
 
     try {
       const currentUser = await getCurrentUser();
-
       setUser(currentUser);
     } catch (error) {
-      setUser(null);
+      if (isUnauthorizedError(error)) {
+        await removeToken();
+        setUser(null);
+        return;
+      }
+
       throw error;
     }
   }, []);
 
-  // ==============================
-  // UPDATE USER PROFILE
-  // ==============================
+  // ======================================
+  // UPDATE PROFILE
+  // ======================================
 
   const updateProfile = useCallback(
     async (username: string, email: string) => {
-      try {
-        const cleanUsername = username.trim();
-        const cleanEmail = email.trim().toLowerCase();
+      const cleanUsername = username.trim();
+      const cleanEmail = email.trim().toLowerCase();
 
-        if (!cleanUsername || !cleanEmail) {
-          throw new Error("Username and email are required.");
-        }
-
-        const updatedUser = await updateCurrentUser({
-          username: cleanUsername,
-          email: cleanEmail,
-        });
-
-        setUser(updatedUser);
-      } catch (error) {
-        console.error("Profile update failed:", error);
-        throw error;
+      if (!cleanUsername || !cleanEmail) {
+        throw new Error("Username and email are required.");
       }
+
+      const updatedUser = await updateCurrentUser({
+        username: cleanUsername,
+        email: cleanEmail,
+      });
+
+      setUser(updatedUser);
     },
     []
   );
 
-  // ==============================
+  // ======================================
+  // UPLOAD PROFILE IMAGE
+  // ======================================
+
+  const updateProfileImage = useCallback(
+    async (image: ProfileImageUpload) => {
+      if (!image.uri) {
+        throw new Error("Please select a profile image.");
+      }
+
+      // Upload image and receive the updated user from backend.
+      const updatedUser = await uploadProfileImage(image);
+
+      // Update AuthContext immediately.
+      setUser(updatedUser);
+    },
+    []
+  );
+
+  // ======================================
   // LOGOUT
-  // ==============================
+  // ======================================
 
   const logout = useCallback(async () => {
-    try {
-      await removeToken();
-      setUser(null);
-    } catch (error) {
-      console.error("Logout failed:", error);
-      throw error;
-    }
+    await removeToken();
+    setUser(null);
   }, []);
 
-  // ==============================
+  // ======================================
   // INITIALIZE AUTHENTICATION
-  // ==============================
+  // ======================================
 
   useEffect(() => {
     let isMounted = true;
 
     const initializeAuth = async () => {
       try {
-        // Check whether login token exists
         const token = await getToken();
 
         if (!token) {
-          console.log("No authentication token found.");
-
           if (isMounted) {
             setUser(null);
           }
-
           return;
         }
 
-        // Verify existing token with backend
         const currentUser = await getCurrentUser();
 
         if (isMounted) {
           setUser(currentUser);
-          console.log("Authentication initialized successfully.");
         }
       } catch (error) {
-        console.error("Authentication initialization failed:", error);
+        if (isUnauthorizedError(error)) {
+          await removeToken();
+        }
 
         if (isMounted) {
           setUser(null);
@@ -164,9 +175,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
     };
   }, []);
 
-  // ==============================
-  // PROVIDER
-  // ==============================
+  // ======================================
+  // CONTEXT PROVIDER
+  // ======================================
 
   return (
     <AuthContext.Provider
@@ -175,6 +186,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         loading,
         refreshUser,
         updateProfile,
+        updateProfileImage,
         logout,
       }}
     >
@@ -183,17 +195,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
   );
 }
 
-// ==============================
-// CUSTOM AUTH HOOK
-// ==============================
+// ======================================
+// USE AUTH HOOK
+// ======================================
 
 export function useAuth(): AuthContextType {
   const context = useContext(AuthContext);
 
   if (!context) {
-    throw new Error(
-      "useAuth must be used inside AuthProvider"
-    );
+    throw new Error("useAuth must be used inside AuthProvider");
   }
 
   return context;

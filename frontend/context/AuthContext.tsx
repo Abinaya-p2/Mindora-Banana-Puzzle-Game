@@ -13,6 +13,7 @@ import {
   getCurrentUser,
   updateCurrentUser,
   removeToken,
+  getToken,
 } from "../services/api";
 
 // ==============================
@@ -55,13 +56,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // ==============================
 
   const refreshUser = useCallback(async () => {
+    const token = await getToken();
+
+    if (!token) {
+      setUser(null);
+      throw new Error("No authentication token found. Please login.");
+    }
+
     try {
       const currentUser = await getCurrentUser();
 
       setUser(currentUser);
     } catch (error) {
-      console.error("Failed to load current user:", error);
       setUser(null);
+      throw error;
     }
   }, []);
 
@@ -79,13 +87,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
           throw new Error("Username and email are required.");
         }
 
-        // Update profile in backend
         const updatedUser = await updateCurrentUser({
           username: cleanUsername,
           email: cleanEmail,
         });
 
-        // Update global user state
         setUser(updatedUser);
       } catch (error) {
         console.error("Profile update failed:", error);
@@ -118,10 +124,25 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     const initializeAuth = async () => {
       try {
+        // Check whether login token exists
+        const token = await getToken();
+
+        if (!token) {
+          console.log("No authentication token found.");
+
+          if (isMounted) {
+            setUser(null);
+          }
+
+          return;
+        }
+
+        // Verify existing token with backend
         const currentUser = await getCurrentUser();
 
         if (isMounted) {
           setUser(currentUser);
+          console.log("Authentication initialized successfully.");
         }
       } catch (error) {
         console.error("Authentication initialization failed:", error);
